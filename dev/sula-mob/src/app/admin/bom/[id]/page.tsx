@@ -5,7 +5,7 @@
  * ────────────────────────────────────────────
  * 1. Encabezado del pedido con el cronómetro y sus controles (Iniciar, Pausar/Reanudar, Editar tiempo,
  *    Reset, Deshacer inicio, Terminar, Editar).
- * 2. Estatus del pedido (EstatusPedido.tsx): por qué no se puede explosionar todavía. Mientras haya
+ * 2. Estatus de Explosión (EstatusPedido.tsx): por qué no se puede explosionar todavía. Mientras haya
  *    motivos sin resolver no se puede iniciar ni capturar.
  * 3. Indicador grande: BLOQUEADO / LISTO PARA EXPLOSIONAR / EN PROCESO / EN PAUSA / COMPLETADO.
  * 4. Hoja de explosión (HojaExplosion.tsx): el formato Excel de SULA con revisiones REV-00, REV-01…
@@ -54,7 +54,7 @@ interface Explosion {
   /** Segundos trabajados antes del tramo actual; tramo_inicio null = en pausa */
   acumulado_seg: number | null; tramo_inicio: string | null;
   usuario_id: string | null; usuario_nombre: string | null;
-  /** { motivos, pausas } del estatus del pedido (src/lib/bom-motivos.ts) */
+  /** { motivos, pausas } del Estatus de Explosión (src/lib/bom-motivos.ts) */
   checklist: unknown;
   notas: string | null;
   proyecto: Proyecto | null;
@@ -192,7 +192,7 @@ export default function BomTrabajoPage() {
 
   /* ── Botones de estado ── */
   const accionExplosion = async (tipo: AccionExplosion) => {
-    if (tipo === 'cancelar' && !confirm('¿Deshacer el inicio? La explosión regresa a PENDIENTE como si nunca se hubiera iniciado: se borran la fecha de inicio, el término, el tiempo y las pausas. La hoja de explosión y el estatus del pedido se quedan.')) return;
+    if (tipo === 'cancelar' && !confirm('¿Deshacer el inicio? La explosión regresa a PENDIENTE como si nunca se hubiera iniciado: se borran la fecha de inicio, el término, el tiempo y las pausas. La hoja de explosión y el Estatus de Explosión se quedan.')) return;
     if (tipo === 'reiniciar' && !confirm('¿Reset del cronómetro? Queda en 00:00:00 detenido, como si no hubiera empezado (da "Reanudar" para que corra). La fecha de inicio y la hoja se quedan.')) return;
     if (tipo === 'finalizar' && hoja && !confirm(`¿Terminar la explosión? ${hoja.estado === 'borrador' ? `Se cierra ${etiquetaRev(hoja.numero)} y queda` : `Queda ${etiquetaRev(hoja.numero)}`} como la explosión final, con ${hoja.materiales} materiales.`)) return;
     setAccionando(true);
@@ -240,7 +240,7 @@ export default function BomTrabajoPage() {
     }
   };
 
-  /* ── Guardar el estatus del pedido (motivos por los que no se puede explosionar) ── */
+  /* ── Guardar el Estatus de Explosión (causas por las que no se puede explosionar) ── */
   const guardarEstatus = useCallback(async (motivos: unknown[], notas: string): Promise<boolean> => {
     try {
       const res = await fetch('/api/bom', {
@@ -339,7 +339,7 @@ export default function BomTrabajoPage() {
               </ul>
               <label className="flex items-start gap-2 mb-4 text-sm text-white/70 cursor-pointer">
                 <input type="checkbox" checked={reinicio.borrarEstatus} onChange={e => setReinicio(r => r && { ...r, borrarEstatus: e.target.checked })} className="mt-0.5 w-4 h-4 accent-red-500" />
-                <span>También borrar el estatus del pedido (motivos de bloqueo y descripción)</span>
+                <span>También borrar el Estatus de Explosión (causas de bloqueo y descripción)</span>
               </label>
               <p className="text-xs font-bold text-red-300 mb-1.5">No se puede deshacer. Escribe <span className="font-mono">{codigo}</span> para confirmar:</p>
               <form onSubmit={e => { e.preventDefault(); if (coincide) void reiniciarTodo(); }} className="space-y-4">
@@ -436,7 +436,7 @@ export default function BomTrabajoPage() {
             <>
               <button type="button" onClick={() => accionExplosion('iniciar')} disabled={accionando || bloqueado} className={`inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold ${bloqueado ? 'bg-white/[0.05] text-white/35 border border-white/10 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50'}`}>
                 {accionando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-                {bloqueado ? `Resuelve ${pendientesEstatus} motivo(s) para iniciar` : 'Iniciar Explosión'}
+                {bloqueado ? `Resuelve ${pendientesEstatus} causa(s) para iniciar` : 'Iniciar Explosión'}
               </button>
               {!bloqueado && <span className="text-xs text-white/40">o arrastra el Excel a la hoja y el cronómetro arranca solo.</span>}
             </>
@@ -525,7 +525,7 @@ export default function BomTrabajoPage() {
         )}
       </div>
 
-      {/* ═══ ESTATUS DEL PEDIDO ═══ */}
+      {/* ═══ ESTATUS DE EXPLOSIÓN ═══ */}
       <EstatusPedido
         key={`${data.id}-${versionHoja}`}
         motivos={motivosGuardados}
@@ -541,8 +541,8 @@ export default function BomTrabajoPage() {
         const listo = est === 'pendiente';
         const titulo = est === 'bloqueado' ? 'BLOQUEADO' : listo ? 'LISTO PARA EXPLOSIONAR' : ESTATUS_BOM[est].txt;
         const sub = est === 'bloqueado'
-          ? `Faltan ${pendientesEstatus} motivo(s) del estatus por resolver.`
-          : listo ? 'Todos los motivos del estatus están resueltos. Ya puedes iniciar la explosión.'
+          ? `Estatus de Explosión: faltan ${pendientesEstatus} causa(s) por resolver.`
+          : listo ? 'Estatus de Explosión sin causas pendientes. Ya puedes iniciar la explosión.'
             : est === 'completado' ? `Terminada · ${duracionLegible(data.duracion_seg)} trabajados · ${textoDias(data.fecha_inicio, data.fecha_termino)}${hoja ? ` · ${etiquetaRev(hoja.numero)}` : ''}`
               : est === 'pausado' ? 'El cronómetro está detenido. Da "Reanudar" para continuar.'
                 : 'Explosión en curso.';

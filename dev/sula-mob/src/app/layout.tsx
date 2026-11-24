@@ -2,12 +2,18 @@ import './globals.css'
 import './movil.css'
 import './tema.css'
 import type { Metadata, Viewport } from 'next'
-import { Geist } from 'next/font/google'
+import localFont from 'next/font/local'
 import { RegistrarServiceWorker } from '@/components/InstallPWA'
 import { SCRIPT_TEMA } from '@/components/TemaToggle'
 import { cn } from '@/lib/utils'
 
-const geist = Geist({ subsets: ['latin'], variable: '--font-sans' })
+// Geist alojada en el proyecto: no depende de descargar de Google Fonts (sin internet/proxy usaba otra letra)
+const geist = localFont({
+  src: './fonts/Geist-Variable.woff2',
+  weight: '100 900',
+  display: 'swap',
+  variable: '--font-sans',
+})
 
 export const metadata: Metadata = {
   title: 'SULA MOB',

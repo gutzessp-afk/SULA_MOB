@@ -9,16 +9,12 @@
  */
 
 import { NextResponse } from 'next/server'
-import { cookies } from 'next/headers'
+import { sesionVerificada } from '@/lib/sesion'
 import { esAdmin, supabaseServidor } from '@/lib/admin-api'
 import { enviarPrueba } from '@/lib/push'
 
 async function idSesion(): Promise<string | null> {
-  try {
-    return JSON.parse((await cookies()).get('sula_session')?.value ?? '')?.id ?? null
-  } catch {
-    return null
-  }
+  return (await sesionVerificada())?.id ?? null
 }
 
 export async function POST(request: Request) {

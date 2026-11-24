@@ -46,6 +46,78 @@ Revisa en el código o pregunta a Gutz; si ya está, muévelo a la sección 1.
 
 ## 3. En curso
 
+### Tarea K: Chat de Mobi — siempre con el usuario correcto (cambio de sesión entre pestañas)
+- **Causa de la captura 2:** dos pestañas del mismo navegador comparten la cookie; el menú se quedó con almacén y Mobi ya preguntaba con madera. No había mensajes cruzados en la base.
+- **Hecho (local, sin commit, sin SQL):** los layouts (admin, /erp, /madera) pasan `usuarioPagina` a MobiChat; todas las respuestas de `/api/chat/*` traen `yo`. Si no coinciden (o llega `BroadcastChannel('sula-sesion')` desde el login/logout de otra pestaña) Mobi vacía su estado, deja de mostrar mensajes, avisos y caja de texto, y pone a todo lo ancho "Cambiaste de usuario en otra pestaña (ahora eres …) [Recargar]" o "Se cerró la sesión [Ir al login]". `POST /api/chat/mensajes` exige `usuarioPagina` = sesión, si no → 409 y no guarda. Sonido por usuario (`mobi_sonido:<id>`); al cerrar sesión se borran las claves `mobi_*` de ese usuario. (Mobi no guarda borradores ni otras claves.)
+- **Verificado:** envío desfasado → 409 y la base sigue con los mismos mensajes; misma página de almacén con la cookie cambiada a madera → aviso en ≤ 10 s, sin lista ni caja de texto (Blanco escritorio); aviso instantáneo por BroadcastChannel (Negro 390 px); "Recargar" con sesión de madera en /erp lleva a /madera. tsc, lint, build. No probé a mano el login/logout real de dos pestañas (sin contraseñas).
+
+### Tarea J: Chat con todos los perfiles + admin · sesión firmada y permisos por perfil (spec unificado 24-nov)
+- **Datos (24-nov, pedido por Gutz):** Gibrán y Oskar ya tenían rol admin (lo cambió Gutz). Borrados de `usuarios` (no estaban en Auth, sin FK que lo impidiera): tadeo@, areli@, aldo@, tedyy@. No se tocaron las cuentas "Operador". `SESSION_SECRET` generado solo en `.env.local`.
+- **⚠ ANTES DE SUBIR A VERCEL:** poner `SESSION_SECRET` (otro, `openssl rand -base64 48`) y `SUPABASE_SERVICE_ROLE_KEY` en Vercel. Sin `SESSION_SECRET` nadie puede iniciar sesión (se falla cerrado). Al subir, **todos vuelven a iniciar sesión una vez** (las cookies viejas ya no valen).
+- **Sesión firmada** (`src/lib/sesion-firma.ts`, Web Crypto HMAC-SHA256): la cookie sigue siendo JSON + `exp` + `firma` (no `base64url.firma` como decía el spec) porque el código del operador, que no se toca, la lee con `JSON.parse`. La firma cubre todos los campos; alterada, vencida o del formato viejo → login. Vence a las 12 h (admin y perfiles; "Mantener sesión" ahora = 12 h, antes 7 días); el operador conserva 7 días.
+- **Rol desde la base** (`src/lib/sesion.ts`, caché 60 s): `esAdmin` = rol `admin` en usuarios. El login de Auth exige fila activa en usuarios (ya no "toda cuenta de Auth es admin"). Usan la sesión verificada: proxy, `admin-api` (rolSesion/esAdmin → todas las APIs), chat, `registrar-actividad`, /erp, /madera, perfil, push, notificar, mobi.
+- **Proxy:** /admin solo admin; /erp perfiles ERP + admin; /madera madera + admin; /operator igual que antes; los demás van a SU panel.
+- **Ligas neutrales `/ir/bom/{id}`** (proyecto o explosión): chat (PED-1234, 📎), Avisos, campana /erp y el aviso automático de material; ligas viejas `/admin/bom/…` en el texto se abren por `/ir/bom`. Sin acceso → su panel con `?aviso=sin-acceso` (**el panel todavía no muestra ese mensaje**).
+- **Chat:** lista Canales · Recientes · Perfiles (por perfil, sin mí, sin correo); clic en una persona abre o crea la directa; sin "Nuevo mensaje". Personas = activos de los 5 roles que están en Supabase Auth (`auth.admin.listUsers`, caché 60 s; si falla, error, nunca la lista sin filtrar). Mobi (IA) no explica el admin a quien no es admin.
+- **Verificado (cookies firmadas de prueba):** cookie vieja con rol admin y cookie alterada → login; almacén/madera a /admin, /admin/usuarios, /admin/bom → su panel; APIs de admin → 403 (almacén y alterada), 200 Oskar; `/ir/bom` → /erp, /madera, /admin según perfil y /login sin sesión; lista de personas = las 6 cuentas de Auth; Materiales con 6 miembros; 0 claves duplicadas; operador 403 en /api/chat. Pantallas: almacén Blanco escritorio, Oskar Azul 390 px. tsc, lint, build. **No probé un login real** (no tengo contraseñas): probarlo con cada perfil y con el operador.
+- **Permisos por API** (revisión dentro de cada ruta, con la sesión verificada):
+
+| Ruta | Quién |
+|---|---|
+| alertas, analizar-plano, bom/detalles, bom/exportar, bom/revisiones/lineas, catalogo/**, dashboard/resumen, generar-matriz-corte, historial/**, matriz-corte-plano, plano-versiones, plantilla-despiece, proyectos/**, reportes/**, ver-plano, push | solo admin |
+| bom (GET), bom/revisiones (GET), bom/revisiones/excel, bom/recepciones | perfiles del BOM (admin, madera, compras, finanzas, almacén); madera solo lo suyo; almacén sin costos |
+| bom/revisiones/compras | por acción: OC (admin, madera, compras), pagos (admin, madera, finanzas), almacén (admin, madera, almacén), observaciones (admin, madera, compras, almacén); fechas de planta/recepción solo admin |
+| bom/revisiones/importar | excel: admin, madera, compras |
+| almacen/receptores | GET perfiles del BOM · POST/PATCH admin |
+| chat/** | admin, compras, finanzas, almacén, madera (+ participante de la conversación) |
+| mobi, notificar | cualquier sesión válida |
+| cron/alertas-material | `Authorization: Bearer CRON_SECRET` |
+| parse-pdf | **sin revisión de sesión** (no se toca por regla; anotado) |
+
+### Tarea I: Chat de Mobi — quién envía y quién recibe · sonido
+- **Causa del "todo sale como mío":** la prueba fue en el mismo navegador (cookie `sula_session` compartida): en `chat_mensajes` los 2 mensajes tienen remitente brayanh (madera). Probar con incógnito u otro navegador.
+- **Hecho (local, sin commit, sin SQL):** el servidor regresa `mio` (remitente_id === sesión, como texto) y `remitente { nombre, rol }`; el lado lo decide solo `mio`. Mías a la derecha en azul con pico abajo a la derecha; del otro a la izquierda en gris con avatar (inicial y color del perfil), nombre y pastilla (solo en el primero de una racha < 3 min); aviso automático ámbar a lo ancho. Encabezado "Tú: <usuario>". `src/lib/sonidos.ts` (Web Audio, sin archivos): chat 880→1320 Hz, suave en la conversación abierta, aviso 660 Hz; se desbloquea con el primer clic/tecla; no suena en la primera consulta ni con mis mensajes; un solo sonido por consulta. Botón 🔔/🔕 (`mobi_sonido`), título `(n) SULA MOB`, consulta del globito cada 30 s aunque la pestaña esté oculta.
+- **Verificado:** con dos sesiones separadas (perfiles de navegador distintos) compras ve los mensajes de madera a la izquierda con avatar y madera a la derecha con "Visto"; Negro (escritorio) y Blanco (390 px); tsc, lint y build. **El sonido no se pudo oír en las pruebas automáticas** (navegador sin audio): falta probarlo a mano (pruebas 4–7 del spec).
+
+### Tarea H: Mobi con chat entre perfiles y avisos · sin WhatsApp ni botón "Revisar material sin pedir ahora"
+- **24-nov: las tablas reales NO son las de `sql/mobi_chat.sql`** (se corrió otra versión). El código ya se adaptó sin tocar la BD: `chat_participantes (conversacion_id, usuario_id, ultimo_leido_at, created_at)` (nombre y rol salen de usuarios + roles; leído por fecha), `chat_mensajes (remitente_id, es_sistema, …)`, `alertas_material (materiales, destino, …)`, `bom_recepciones (recibio, usuario_id, usuario_nombre, …)`. Solo chatean usuarios con fila activa en usuarios (llaves a usuarios.id); las cuentas admin solo de Supabase Auth reciben 403 con el motivo. Probado con la service role: canal Materiales con nombres, enviar, aviso agrupado ("2 mensajes nuevos"), leído, 403 a no participante (mensajes de prueba borrados).
+- **SQL `sql/mobi_chat.sql`: ya corrido** (verificado: con la clave anon las 3 tablas del chat regresan vacío y el insert da "violates row-level security policy").
+- **`SUPABASE_SERVICE_ROLE_KEY`: ya está en `.env.local`; falta en Vercel.** `supabaseServidor()` cae a la clave anon (no hay service role en ningún lado), y las tablas del chat tienen RLS sin políticas, así que el chat responde 503 "falta configurar SUPABASE_SERVICE_ROLE_KEY" y el mensaje del sistema en "Materiales" del cron falla (queda en `alertas_material.error`). El resto del sistema sigue igual. A propósito el chat NO cae a la clave anon (sería legible por cualquiera, repo público).
+- **Hecho (local, sin commit):** quitados `src/lib/whatsapp.ts`, el botón y su lógica, `?proyecto=`/POST del cron y las variables WHATSAPP_*/CALLMEBOT_* de `.env.local` (en Vercel nunca estuvieron). Cron: campana `retraso_material` + mensaje del sistema en "Materiales", `alertas_material.canal = 'app'`; si una parte falla, la siguiente corrida del día reintenta solo esa. `src/lib/chat.ts` + `/api/chat/{conversaciones,mensajes,leido,no-leidos,usuarios,pedidos}` (sesión + rol + participante → 401/403, 2,000 caracteres, 20/min → 429). Mobi con pestañas Mobi · Mensajes · Avisos (admin, /erp, /madera; operador sin cambios), globito, pantalla completa en celular, consulta periódica 30/10/4 s pausada con la pestaña oculta. Aviso de chat agrupado ("Israel: 3 mensajes nuevos", sin el texto del mensaje porque `notificaciones` se lee con anon). La campana de /erp abre la conversación. La campana global del admin ya no muestra avisos de chat (son personales).
+- **Verificado:** tsc, lint, build; 503/403/401 de las rutas; cron 401 sin secreto; `grep whatsapp|callmebot src` vacío; Avisos con datos reales de finanzas (agrupados), Blanco/Negro/Azul, 390 px.
+- **Pendiente (con la service role):** pruebas 3–9 del spec (cron con secreto, chat directo, Visto, aviso agrupado, canal, Reintentar, link de pedido). No corrí el cron con secreto: manda avisos reales a finanzas y compras.
+- **`src/proxy.ts` no se tocó:** su matcher no incluye `/api`, cada ruta de chat valida el rol.
+- **Riesgo conocido:** la cookie `sula_session` no está firmada; quien la falsifique con otro id podría leer sus conversaciones (igual que el resto del sistema).
+- `almacen_receptores` regresó vacío con la clave anon: revisar que existan Pidio, Kevin y Oscar (Usuarios → Recepción almacén).
+
+### Tarea G: Explosión — fecha de planta, alerta de material sin pedir (WhatsApp), sin CHECK, quién recibe, Observaciones, temas en todo el sistema
+- **SQL:** `sql/explosion_planta_recepcion_observaciones.sql` — **falta que Gutz lo corra**. Sin él la hoja muestra "Could not find the table almacen_receptores" y no se pueden crear revisiones ni importar.
+- **Hecho en local (sin commit, sin desplegar):** FECHA DE PLANTA (se conserva por clave en REV nuevas; solo admin la corrige), sin ESTADO ni CHECK (comprado = tiene OC: madera, /erp, Mobi), ALMACÉN con RECIBIÓ + FECHA Y HORA + historial `bom_recepciones`, OBSERVACIONES "Detenido por calidad" + nota + filtro + aviso, alerta `src/lib/alertas-material.ts` + cron `vercel.json` 15:00 UTC (WhatsApp y el botón manual se quitaron en la Tarea H), pestaña Usuarios → Recepción almacén, Excel/PDF con columnas nuevas (importa formato viejo y nuevo), Mobi y temas por variables, Blanco en /erp y /madera, selector de tema en /erp y /madera.
+- **Verificado:** tsc, lint y build; cron 401 sin secreto; 403 a no-admin; error real de WhatsApp con número enmascarado; Excel nuevo se reimporta bien; PDF con y sin costos; capturas Blanco de todas las pantallas del admin, /erp, /madera, Mobi; Negro sin cambios; 390 px sin scroll lateral.
+- **Pendiente (requiere el SQL):** pruebas reales de fecha de planta al subir REV-00/REV-01, recepción con nombre e historial, Detenido por calidad, alerta con WhatsApp y campana, repetirla el mismo día.
+- **Por confirmar con Gutz:** días 2 y 10 (env), el nombre "Pidio", `APP_URL` (el spec dice sulamti.vercel.app; el sitio es sula-mob.vercel.app). Variables para Vercel: CRON_SECRET, ALERTA_*, APP_URL y SUPABASE_SERVICE_ROLE_KEY.
+- **Pantallas en Azul** no se revisaron una por una (solo hoja y dashboard).
+
+### Tarea F: Dashboard del admin v2 ("Prioridades de producción" + "Indicadores de entrega") y 3 temas
+**Specs:** `SPEC-dashboard-admin-parte-superior-y-temas.md` (temas + avisos sin repetir) y `SPEC dashboard v2` (reemplaza su sección 3). **SQL:** no lleva.
+
+| Qué | Estado |
+|---|---|
+| Temas Negro · Azul · Blanco (`TemaToggle.tsx` con menú, variables `--d-*` y capa Blanco en `tema.css`, solo dentro de `.sula-admin`) | 🟨 hecho |
+| `GET /api/dashboard/resumen` (solo admin): prioridades + tabla "Qué atender hoy", indicadores de entrega, 8 semanas, dónde está el trabajo | 🟨 hecho |
+| `src/lib/resumen-produccion.ts`: proyección/en riesgo, carga, área actual, qué lo frena, indicadores; Mobi la usa (misma respuesta) | 🟨 hecho |
+| Componentes: `StatCards` (limpias), `QueAtenderHoy`, `IndicadoresEntrega`, `NuevosVsTerminados`, `DondeEstaTrabajo` | 🟨 hecho |
+| Sin panel de notificaciones en el dashboard: línea "N avisos nuevos" + campana | 🟨 hecho |
+| `avisarRol`: no repite el mismo aviso al mismo usuario en 10 min | 🟨 hecho |
+
+**Notas / pendientes:**
+- `retrasos` no tiene "resuelto": un retraso cuenta como abierto mientras su área no registre avance después del reporte.
+- "Dónde está el trabajo" va debajo de los indicadores (no debajo de la gráfica) para que las dos columnas midan lo mismo.
+- Sin usar en el dashboard (no se borraron, esperan confirmación): `RitmoProduccion.tsx`, `CargaAreas.tsx`, `EstadoPedidos.tsx`, `PanelNotificaciones.tsx`. `ActividadAvances.tsx` sí se borró (lo reemplazó el v1).
+- La campana del admin NO tiene pestañas ni agrupa por 10 min (solo junta las copias por destinatario); el spec v2 lo daba por hecho.
+- Tema Blanco: se revisaron Dashboard, Proyectos y BOM (legibles). Pendiente revisar el resto del admin en Blanco (Despiece, Calendario, Reportes, matriz Proyecto × área y panal de áreas). La animación de Mobi (puntos amarillos) se nota más sobre blanco.
+- Los avisos repetidos ya guardados en la base no se borran; solo se evitan los nuevos.
+
 ### Tarea A (AHORA): Perfiles ERP — compras, finanzas, almacén (solo Dashboard + BOM)
 **Spec:** `docs/specs/SPEC-perfiles-erp.md`  ·  **SQL:** `sql/roles_erp.sql` (+ plantilla de cuentas que NO se sube)
 
@@ -110,6 +182,15 @@ Reemplaza a `SPEC-explosion-v5-plantilla-v2-y-roles.md` (obsoleto: el pago ahora
 
 | Fecha | Agente | Qué hizo | Commit |
 |---|---|---|---|
+| 2026-11-24 | Claude local | Tarea K: Mobi detecta cambio de usuario entre pestañas (aviso + Recargar, 409 al enviar desfasado, BroadcastChannel) | local, sin commit |
+| 2026-11-24 | Claude local | Tarea J: chat con todos los perfiles (solo cuentas de Auth) y admin; sesión firmada (HMAC) + rol desde la base; proxy por perfil; ligas /ir/bom; usuarios no-Auth borrados | local, sin commit; falta SESSION_SECRET y service role en Vercel |
+| 2026-11-24 | Claude local | Tarea I: chat con mío/del otro calculado en el servidor, burbujas con avatar y nombre, sonido de mensajes y avisos | local, sin commit |
+| 2026-11-24 | Claude local | Tarea H: Mobi con Mensajes (chat entre perfiles) y Avisos; sin WhatsApp ni botón manual; alerta diaria a campana + canal Materiales | local, sin commit; SQL corrido; falta SUPABASE_SERVICE_ROLE_KEY |
+| 2026-11-23 | Claude local | Tarea G: fecha de planta, alerta de material sin pedir (WhatsApp + campana + cron), sin CHECK, quién recibió + historial, Observaciones, temas en todo el sistema y Mobi | local, sin commit; falta correr el SQL |
+| 2026-11-23 | Claude local | Tarea F: dashboard del admin v2 (prioridades, qué atender hoy, indicadores de entrega, nuevos vs terminados, dónde está el trabajo), temas Negro/Azul/Blanco, avisos sin repetir | desplegado en Vercel (sin commit) |
+| 2026-11-20 | Claude local | Tarea E: fecha de la OC en FECHA de compras + Estatus de Explosión desplegable | pendiente |
+| 2026-11-20 | Claude local | Tarea D: ajustes del BOM (resumen compacto, filtros, OC plegable, REV por Excel con preguntas, ESTATUS, tabla con scroll propio y arrastre, Estatus de Explosión, Mobi chico) | pendiente |
+| 2026-11-19 | Claude local | Tareas A, B y C subidas a GitHub y desplegadas en Vercel | 6cb0f35 |
 | 2026-11-19 | Claude local | Tarea C: RECIBIDO/FALTAN, "+ llegada", pagado incompleto (pastilla, filtro, KPI, aviso, Mobi), Excel O–R, arreglos de la hoja (columnas fijas, secciones, fechas dd/mm/aaaa) | pendiente (Paso final con Gutz) |
 | 2026-11-19 | Claude local | Tarea B: estados FINANZAS/ALMACÉN por partida (API con fecha automática, masivo por OC, Historial), campana `/erp` + `notificar-erp.ts`, hoja con grupos COMPRAS/FINANZAS/ALMACÉN, Excel con la plantilla de SULA (J–Q, leyenda, listas, "Se compra" en R), PDF, Mobi | pendiente (Paso final con Gutz) |
 | 2026-11-19 | Claude local | Tarea A: perfiles ERP pasos 2-7 (permisos 403, login/proxy `/erp`, panel, hoja por perfil, almacén sin costos, Mobi) | pendiente (Paso final con Gutz) |

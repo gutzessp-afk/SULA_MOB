@@ -22,6 +22,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ArrowLeftRight, Boxes, LayoutGrid, Loader2, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { logoutAction } from '@/app/(auth)/login/actions';
+import { avisarSesion, borrarMobiDe } from '@/lib/sesion-canal';
 import MobiChat from '@/components/MobiChat';
 import CampanaErp from '@/components/erp/CampanaErp';
 import { sesionErp, type SesionErp } from './actions';
@@ -74,6 +75,9 @@ export default function ErpLayout({ children }: { children: React.ReactNode }) {
 
   const handleLogout = async () => {
     try { localStorage.removeItem('sula_user'); } catch { /* sin almacenamiento */ }
+    // Se borra lo que Mobi guardó de este usuario y se avisa a las otras pestañas
+    borrarMobiDe(sesion?.id);
+    avisarSesion({ tipo: 'cierre' });
     await logoutAction();
     router.push('/login');
   };
@@ -181,9 +185,9 @@ export default function ErpLayout({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="sula-fondo min-h-screen bg-[#060910] text-slate-100 font-sans selection:bg-blue-500 selection:text-white">
+    <div className="sula-admin sula-fondo min-h-screen bg-[#060910] text-slate-100 font-sans selection:bg-blue-500 selection:text-white">
       {/* Fondo global del admin */}
-      <div className="fixed inset-0 pointer-events-none opacity-[0.22] z-0">
+      <div className="sula-foto fixed inset-0 pointer-events-none opacity-[0.22] z-0">
         <Image src="/fondo_dashboard.jpeg" alt="" fill priority quality={75} sizes="100vw" className="object-cover object-center" />
       </div>
       <div className="sula-orbe hidden lg:block fixed -top-32 -left-20 w-[420px] h-[420px] rounded-full bg-blue-600/[0.07] blur-[130px] pointer-events-none z-0" />
@@ -262,7 +266,7 @@ export default function ErpLayout({ children }: { children: React.ReactNode }) {
       </main>
 
       {/* Mobi: explica solo lo de este perfil (src/app/api/mobi/route.ts) */}
-      <MobiChat />
+      <MobiChat chat="erp" usuarioPagina={sesion?.id ?? null} />
     </div>
   );
 }

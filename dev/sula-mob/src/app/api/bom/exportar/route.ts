@@ -10,7 +10,7 @@
  *   GET ?id=UUID&formato=xlsx&partidas=ID1,ID2    → solo las partidas elegidas
  *                                                   ('general' = materiales sin partida)
  *
- * Incluye el estatus del pedido (motivos por los que no se podía explosionar y su descripción),
+ * Incluye el Estatus de Explosión (causas por las que no se podía explosionar y su descripción),
  * los tiempos de inicio a término y los materiales por partida.
  * Solo administradores.
  *
@@ -141,7 +141,7 @@ export async function GET(request: NextRequest) {
     ['Días que tomó:', terminada ? textoDias(explosion.fecha_inicio, explosion.fecha_termino) : '—', 'Pausas realizadas:', sinIniciar ? '—' : String(pausasDe(explosion.checklist))],
     ['Tiempo en pausa:', sinIniciar ? '—' : `${formatTiempo(pausas)} (${duracionLegible(pausas)})`, '', ''],
   ]
-  // Estatus del pedido: motivo, detalle, cuándo se reportó y cuándo se resolvió
+  // Estatus de Explosión: causa, detalle, cuándo se reportó y cuándo se resolvió
   const motivos = motivosDe(explosion.checklist)
   const filasEstatus = motivos.map(m => [
     m.texto,
@@ -158,13 +158,13 @@ export async function GET(request: NextRequest) {
   const segBloqueado = bloqueadoDesde ? Math.max(0, Math.round((ahora.getTime() - new Date(bloqueadoDesde).getTime()) / 1000)) : 0
   const infoEstatus: [string, string, string, string][] = [
     ['Código:', proyecto?.codigo || '—', 'Sucursal:', proyecto?.referencia_sucursal || '—'],
-    ['Nombre:', proyecto?.nombre || '—', 'Estatus:', est === 'bloqueado' ? 'BLOQUEADO — no se puede explosionar' : est === 'pendiente' ? 'LISTO PARA EXPLOSIONAR' : ESTATUS_BOM[est].txt],
-    ['Problemas pendientes:', `${pendientesEstatus.length} de ${motivos.length}`, 'Bloqueado desde:', bloqueadoDesde ? `${fechaLegible(bloqueadoDesde)} (${duracionLegible(segBloqueado)})` : '—'],
+    ['Nombre:', proyecto?.nombre || '—', 'Estatus de Explosión:', est === 'bloqueado' ? 'BLOQUEADO — no se puede explosionar' : est === 'pendiente' ? 'LISTO PARA EXPLOSIONAR' : ESTATUS_BOM[est].txt],
+    ['Causas pendientes:', `${pendientesEstatus.length} de ${motivos.length}`, 'Bloqueado desde:', bloqueadoDesde ? `${fechaLegible(bloqueadoDesde)} (${duracionLegible(segBloqueado)})` : '—'],
     ['Fecha del reporte:', fechaLegible(ahora.toISOString()), '', ''],
   ]
   const info = soloEstatus ? infoEstatus : infoExplosion
-  const tituloReporte = soloEstatus ? 'REPORTE DE PROBLEMAS — ¿POR QUÉ NO SE PUEDE EXPLOSIONAR?' : 'EXPLOSIÓN DE MATERIAL — BOM'
-  const tituloEstatus = soloEstatus ? '▸ Problemas reportados' : '▸ Estatus del pedido — motivos por los que no se podía explosionar'
+  const tituloReporte = soloEstatus ? 'ESTATUS DE EXPLOSIÓN — ¿POR QUÉ NO SE PUEDE EXPLOSIONAR?' : 'EXPLOSIÓN DE MATERIAL — BOM'
+  const tituloEstatus = soloEstatus ? '▸ Estatus de Explosión — causas reportadas' : '▸ Estatus de Explosión — causas por las que no se podía explosionar'
   const conEstatus = soloEstatus || filasEstatus.length > 0 || !!descripcion
 
   const nombreArchivo = `${soloEstatus ? 'REPORTE-PROBLEMAS' : 'BOM'}-${(proyecto?.codigo || 'explosion').replace(/[^\w.-]+/g, '_')}`
@@ -202,7 +202,7 @@ export async function GET(request: NextRequest) {
       return { top: lado, bottom: lado, left: lado, right: lado }
     }
 
-    // ── Estatus del pedido ──
+    // ── Estatus de Explosión ──
     if (conEstatus) {
       ws.mergeCells(`A${row}:F${row}`)
       const celdaEstatus = ws.getCell(`A${row}`)
@@ -213,7 +213,7 @@ export async function GET(request: NextRequest) {
       row++
       if (filasEstatus.length > 0) {
         const enc = ws.getRow(row++)
-        ;[['Motivo', 2], ['Detalle', 3], ['Reportado', 4], ['Resuelto', 5]].forEach(([h, col]) => {
+        ;[['Causa', 2], ['Detalle', 3], ['Reportado', 4], ['Resuelto', 5]].forEach(([h, col]) => {
           const c = enc.getCell(col as number)
           c.value = h
           c.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } }
@@ -233,7 +233,7 @@ export async function GET(request: NextRequest) {
       }
       if (filasEstatus.length === 0) {
         ws.mergeCells(`A${row}:F${row}`)
-        ws.getCell(`A${row}`).value = '(Sin problemas reportados)'
+        ws.getCell(`A${row}`).value = '(Sin causas reportadas)'
         ws.getCell(`A${row}`).font = { name: 'Arial', size: 10, italic: true, color: { argb: 'FF999999' } }
         row++
       }
@@ -372,7 +372,7 @@ export async function GET(request: NextRequest) {
   </div>
   ${conEstatus ? `
   <div class="partida-title estatus">${e(tituloEstatus)}</div>
-  ${filasEstatus.length > 0 ? `<table><thead><tr><th>Motivo</th><th>Detalle</th><th>Reportado</th><th>Resuelto</th></tr></thead><tbody>${
+  ${filasEstatus.length > 0 ? `<table><thead><tr><th>Causa</th><th>Detalle</th><th>Reportado</th><th>Resuelto</th></tr></thead><tbody>${
     filasEstatus.map(f => `<tr><td>${e(f[0])}</td><td>${e(f[1])}</td><td>${e(f[2])}</td><td class="${f[3] === 'PENDIENTE' ? 'pendiente' : ''}">${e(f[3])}</td></tr>`).join('')
   }</tbody></table>` : '<p class="empty">(Sin problemas reportados)</p>'}
   ${descripcion ? `<p class="descripcion"><span class="label">Descripción:</span> ${e(descripcion)}</p>` : ''}` : ''}

@@ -4,11 +4,17 @@
  * Avisos de la explosión entre perfiles (campana de /erp, src/components/erp/CampanaErp.tsx):
  *   · Finanzas pone una partida en PARCIALMENTE PAGADO / PAGADO → avisa a almacén
  *   · Almacén pone PARCIALMENTE RECIBIDO / RECIBIDO             → avisa a compras y finanzas
+ *   · Un material queda DETENIDO POR CALIDAD (bom_calidad)       → avisa a compras y finanzas
+ *   · Posible retraso por material sin pedir (retraso_material)  → avisa a finanzas y compras (cron diario)
  * avisarRol() inserta una fila en `notificaciones` para cada usuario ACTIVO con ese rol y, después de
  * responder, manda push a los que tengan suscripción. Solo servidor.
  *
  * No lanza errores: devuelve { avisados, error } para que quien llama decida qué mostrar
  * (el cambio de estado ya quedó guardado; si el aviso falla se dice, no se oculta).
+ *
+ * Sin repetidos: si a un usuario ya le llegó el MISMO aviso (tipo, pedido y texto) en los últimos
+ * 10 minutos, no se le vuelve a mandar. Pasa al regresar un estado y volver a ponerlo
+ * (PAGADO → PENDIENTE → PAGADO) o cuando dos pantallas guardan el mismo cambio a la vez.
  *
  * RUTA: src/lib/notificar-erp.ts
  */
@@ -20,6 +26,8 @@ import type { Supabase } from '@/lib/explosion-servidor'
 export type RolAviso = 'almacen' | 'finanzas' | 'compras'
 
 interface RoleData { nombre: string }
+
+const VENTANA_REPETIDO_MS = 10 * 60_000
 
 /** Ids de los usuarios activos con alguno de esos roles */
 async function usuariosConRol(supabase: Supabase, roles: RolAviso[]): Promise<string[]> {
@@ -42,12 +50,28 @@ async function usuariosConRol(supabase: Supabase, roles: RolAviso[]): Promise<st
 export async function avisarRol(
   supabase: Supabase,
   roles: RolAviso | RolAviso[],
-  aviso: { mensaje: string; tipo: 'bom_pago' | 'bom_almacen'; proyectoId: string | null; remitenteId: string | null; url: string },
-): Promise<{ avisados: number; error?: string }> {
+  aviso: { mensaje: string; tipo: 'bom_pago' | 'bom_almacen' | 'bom_calidad' | 'retraso_material'; proyectoId: string | null; remitenteId: string | null; url: string },
+): Promise<{ avisados: number; error?: string; repetido?: boolean }> {
   try {
     const lista = Array.isArray(roles) ? roles : [roles]
-    const destinatarios = (await usuariosConRol(supabase, lista)).filter(id => id !== aviso.remitenteId)
-    if (!destinatarios.length) return { avisados: 0 }
+    const mensaje = aviso.mensaje.slice(0, 1000)
+    const todos = (await usuariosConRol(supabase, lista)).filter(id => id !== aviso.remitenteId)
+    if (!todos.length) return { avisados: 0 }
+
+    // Quién ya recibió este mismo aviso hace poco (si la consulta falla, se avisa a todos: mejor repetido que perdido)
+    let consulta = supabase
+      .from('notificaciones')
+      .select('destinatario_id')
+      .eq('tipo', aviso.tipo)
+      .eq('mensaje', mensaje)
+      .gte('created_at', new Date(Date.now() - VENTANA_REPETIDO_MS).toISOString())
+      .in('destinatario_id', todos)
+    consulta = aviso.proyectoId ? consulta.eq('proyecto_id', aviso.proyectoId) : consulta.is('proyecto_id', null)
+    const { data: recientes, error: errRecientes } = await consulta
+    if (errRecientes) console.error('[avisarRol] no se pudo revisar avisos repetidos:', errRecientes.message)
+    const yaAvisados = new Set((recientes ?? []).map(r => String(r.destinatario_id)))
+    const destinatarios = todos.filter(id => !yaAvisados.has(id))
+    if (!destinatarios.length) return { avisados: 0, repetido: true }
 
     let remitente: string | null = null
     if (aviso.remitenteId) {
@@ -62,7 +86,7 @@ export async function avisarRol(
         destinatario_id: id,
         proyecto_id: aviso.proyectoId,
         tipo: aviso.tipo,
-        mensaje: aviso.mensaje.slice(0, 1000),
+        mensaje,
         leida: false,
       })))
       .select('id')
@@ -71,7 +95,7 @@ export async function avisarRol(
 
     // Push después de responder: si falla, solo queda en consola
     after(() => enviarPushUsuarios(destinatarios, {
-      titulo: aviso.tipo === 'bom_pago' ? '💳 Pago de material' : '📦 Material recibido',
+      titulo: aviso.tipo === 'bom_pago' ? '💳 Pago de material' : aviso.tipo === 'retraso_material' ? '⚠️ Posible retraso por material' : aviso.tipo === 'bom_calidad' ? '🛑 Detenido por calidad' : '📦 Material recibido',
       cuerpo: aviso.mensaje,
       url: aviso.url,
       etiqueta: `${aviso.tipo}-${aviso.proyectoId ?? 'sin-alta'}`,

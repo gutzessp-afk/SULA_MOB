@@ -22,11 +22,12 @@
  * RUTA DEL ARCHIVO: src/app/api/mobi/route.ts
  */
 
-import { hoyMexico, pagadoIncompleto } from '@/lib/explosion-revisiones'
+import { detenidoPorCalidad, hoyMexico, pagadoIncompleto, sinPedir } from '@/lib/explosion-revisiones'
 import Groq from 'groq-sdk'
-import { cookies } from 'next/headers'
+import { sesionVerificada } from '@/lib/sesion'
 import { NextRequest } from 'next/server'
 import { supabaseServidor } from '@/lib/admin-api'
+import { cargaPorArea, MS_DIA, proyectarTermino, relacion, resumirAvance, textoProyeccion, type AvanceFila } from '@/lib/resumen-produccion'
 import { permitido } from '@/lib/rate-limit'
 
 // Groq retira modelos seguido (llama-3.3-70b-versatile ya no existe): con GROQ_MOBI_MODEL
@@ -51,14 +52,9 @@ interface Sesion {
 }
 
 async function leerSesion(): Promise<Sesion | null> {
-  const session = (await cookies()).get('sula_session')
-  if (!session?.value) return null
-  try {
-    const datos = JSON.parse(session.value)
-    return datos && typeof datos === 'object' ? (datos as Sesion) : null
-  } catch {
-    return null
-  }
+  // Sesión firmada + rol de la base (src/lib/sesion.ts)
+  const s = await sesionVerificada()
+  return s ? { id: s.id, nombre: s.nombre, username: s.username, correo: s.correo, rol: s.rol } as Sesion : null
 }
 
 /** Primer nombre del usuario. Los admins de Supabase Auth no lo traen en la sesión: se busca por correo */
@@ -80,75 +76,13 @@ async function primerNombre(sesion: Sesion): Promise<string> {
    DATOS DEL SISTEMA
    ═══════════════════════════════════════ */
 
-interface AvanceFila {
-  area_id: string
-  porcentaje: number | null
-  completado: boolean | null
-  piezas_completadas: number | null
-  piezas_totales: number | null
-  proyecto_productos: { proyecto_id: string } | { proyecto_id: string }[] | null
-}
-
 interface DatosSistema {
   contexto: string
   resumen: { activos: number; atrasados: number; retrasosReportados: number; areaConMasCarga: string } | null
 }
 
-function relacion<T>(valor: T | T[] | null | undefined): T | null {
-  return Array.isArray(valor) ? valor[0] ?? null : valor ?? null
-}
-
 function fechaHoy(): string {
   return new Date().toLocaleDateString('en-CA', { timeZone: ZONA_HORARIA })
-}
-
-const MS_DIA = 86_400_000
-// Con menos días de historial que estos, el ritmo todavía no es representativo
-const DIAS_HISTORIAL_CONFIABLE = 3
-
-/** "2026-10-13" + 5 días → "2026-10-18" */
-function sumarDias(fecha: string, dias: number): string {
-  return new Date(Date.parse(fecha) + dias * MS_DIA).toISOString().slice(0, 10)
-}
-
-/**
- * Proyección de término de un proyecto al ritmo que lleva: piezas hechas entre los días
- * transcurridos desde su primer avance. Es aritmética, no IA: Mobi solo la lee y la explica.
- */
-function proyectar(p: { entrega: string }, hechas: number, totales: number, primerAvance: string | undefined, hoy: string): string {
-  if (!totales) return ''
-  if (hechas >= totales) return 'PROYECCIÓN: todas las piezas registradas están terminadas'
-  if (!hechas || !primerAvance) return 'PROYECCIÓN: sin avances registrados, todavía no se puede estimar cuándo termina'
-
-  const dias = Math.max(1, Math.ceil((Date.now() - Date.parse(primerAvance)) / MS_DIA))
-  const ritmo = hechas / dias
-  const faltan = Math.ceil((totales - hechas) / ritmo)
-  const termina = sumarDias(hoy, faltan)
-
-  let veredicto = 'no tiene fecha de entrega para comparar'
-  if (p.entrega) {
-    const tarde = Math.round((Date.parse(termina) - Date.parse(p.entrega)) / MS_DIA)
-    veredicto = tarde > 0 ? `${tarde} día(s) DESPUÉS de la entrega (${p.entrega})` : `a tiempo para la entrega (${p.entrega})`
-  }
-  const confianza = dias < DIAS_HISTORIAL_CONFIABLE ? ` — estimación poco confiable: solo hay ${dias} día(s) de historial` : ''
-  return `PROYECCIÓN: a su ritmo actual (${ritmo.toFixed(1)} pzas/día sumando todas las áreas, ${dias} día(s) trabajando) terminaría el ${termina}, en ${faltan} día(s): ${veredicto}${confianza}`
-}
-
-/** Avance de un grupo de filas, igual que el dashboard: promedio del porcentaje de cada producto */
-function resumirAvance(filas: AvanceFila[]) {
-  let hechas = 0
-  let totales = 0
-  let sumaPcts = 0
-  for (const f of filas) {
-    if (f.piezas_totales && f.piezas_totales > 0) {
-      totales += f.piezas_totales
-      hechas += f.piezas_completadas || 0
-      sumaPcts += Math.min(100, Math.round(((f.piezas_completadas || 0) / f.piezas_totales) * 100))
-    } else {
-      sumaPcts += f.porcentaje || (f.completado ? 100 : 0)
-    }
-  }
-  return { pct: filas.length ? Math.round(sumaPcts / filas.length) : 0, hechas, totales }
 }
 
 async function obtenerDatosSistema(): Promise<DatosSistema> {
@@ -231,15 +165,7 @@ async function obtenerDatosSistema(): Promise<DatosSistema> {
   const idsActivos = new Set(activos.map((p) => p.id))
 
   // Carga por área: piezas pendientes en los proyectos activos
-  const cargaAreas = areas
-    .map((a) => {
-      const filas = avances.filter(
-        (f) => f.area_id === a.id && idsActivos.has(relacion(f.proyecto_productos)?.proyecto_id || '')
-      )
-      const { pct, hechas, totales } = resumirAvance(filas)
-      return { nombre: a.nombre as string, pct, hechas, totales, pendientes: totales - hechas }
-    })
-    .sort((a, b) => b.pendientes - a.pendientes || a.pct - b.pct)
+  const cargaAreas = cargaPorArea(areas.map((a) => ({ id: a.id as string, nombre: a.nombre as string })), avances, idsActivos)
 
   const lineas: string[] = [
     '=== DATOS DEL SISTEMA EN TIEMPO REAL ===',
@@ -273,7 +199,7 @@ async function obtenerDatosSistema(): Promise<DatosSistema> {
       if (porArea.length) lineas.push(`  Avance por área: ${porArea.join('; ')}`)
       if (p.activo) {
         const { hechas, totales } = resumirAvance(delProyecto)
-        const proyeccion = proyectar(p, hechas, totales, primerAvance.get(p.id), hoy)
+        const proyeccion = textoProyeccion(proyectarTermino(p.entrega, hechas, totales, primerAvance.get(p.id), hoy), p.entrega)
         if (proyeccion) lineas.push(`  ${proyeccion}`)
       }
     }
@@ -429,14 +355,17 @@ async function contextoEstados(): Promise<string> {
     }
     const revIds = [...ultima.entries()].filter(([exp]) => codigoDe.has(exp)).map(([, r]) => r.id)
     if (!revIds.length) return ''
-    const { data: lineas } = await supabase.from('bom_revision_lineas').select('explosion_id, clave, descripcion, estado_pago, fecha_estado_pago, estado_almacen, almacen').in('revision_id', revIds).limit(5000)
+    const { data: lineas } = await supabase.from('bom_revision_lineas').select('*').in('revision_id', revIds).limit(5000)
     const t = { pagadas: 0, pagoParcial: 0, pagoPendiente: 0, recibidas: 0, recibidoParcial: 0, porRecibir: 0, pagadoIncompleto: 0 }
     const hoy = hoyMexico()
     const incompletosPor = new Map<string, number>()
-    const porPedido = new Map<string, { sinPagar: number; porRecibir: number }>()
+    const porPedido = new Map<string, { sinPagar: number; porRecibir: number; sinPedir: number; detenidos: number }>()
     for (const l of lineas ?? []) {
       if (!String(l.clave ?? '').trim() && !String(l.descripcion ?? '').trim()) continue
-      const p = porPedido.get(l.explosion_id) ?? { sinPagar: 0, porRecibir: 0 }
+      const p = porPedido.get(l.explosion_id) ?? { sinPagar: 0, porRecibir: 0, sinPedir: 0, detenidos: 0 }
+      // Sin pedir = sin ORDEN DE COMPRA y SE COMPRA ≠ NO; comprado = tiene OC (la casilla CHECK ya no se usa)
+      if (sinPedir({ clave: String(l.clave ?? ''), descripcion: String(l.descripcion ?? ''), oc: l.oc, se_compra: l.se_compra })) p.sinPedir++
+      if (detenidoPorCalidad(l)) p.detenidos++
       if (l.estado_pago === 'PAGADO') t.pagadas++
       else if (l.estado_pago === 'PARCIALMENTE PAGADO') { t.pagoParcial++; p.sinPagar++ }
       else { t.pagoPendiente++; p.sinPagar++ }
@@ -446,11 +375,13 @@ async function contextoEstados(): Promise<string> {
       if (pagadoIncompleto(l, hoy)) { t.pagadoIncompleto++; incompletosPor.set(l.explosion_id, (incompletosPor.get(l.explosion_id) ?? 0) + 1) }
       porPedido.set(l.explosion_id, p)
     }
-    const top = (k: 'sinPagar' | 'porRecibir') => [...porPedido.entries()].filter(([, v]) => v[k] > 0).sort((a, b) => b[1][k] - a[1][k]).slice(0, 8).map(([id, v]) => `${codigoDe.get(id)}: ${v[k]}`).join(', ')
+    const top = (k: 'sinPagar' | 'porRecibir' | 'sinPedir' | 'detenidos') => [...porPedido.entries()].filter(([, v]) => v[k] > 0).sort((a, b) => b[1][k] - a[1][k]).slice(0, 8).map(([id, v]) => `${codigoDe.get(id)}: ${v[k]}`).join(', ')
     return [
       `ESTADOS POR PARTIDA (pedidos activos). Finanzas: pagadas ${t.pagadas}, parcialmente pagadas ${t.pagoParcial}, pendientes de pago ${t.pagoPendiente}. Almacén: recibidas ${t.recibidas}, parcialmente recibidas ${t.recibidoParcial}, pendientes de recibir ${t.porRecibir}.`,
       top('sinPagar') ? `Partidas sin pagar completo por pedido: ${top('sinPagar')}` : '',
       top('porRecibir') ? `Partidas por recibir (o recibidas a medias) por pedido: ${top('porRecibir')}` : '',
+      top('sinPedir') ? `MATERIAL SIN PEDIR (sin orden de compra; "comprado" = tiene OC) por pedido: ${top('sinPedir')}. A finanzas y compras les llega cada mañana el aviso "Posible retraso por falta de material" (campana, pestaña Avisos de Mobi y canal "Materiales") cuando pasan días desde la fecha de planta o se acerca la entrega.` : 'Material sin pedir: todo tiene orden de compra.',
+      top('detenidos') ? `DETENIDO POR CALIDAD (no está disponible aunque tenga OC) por pedido: ${top('detenidos')}` : '',
       t.pagadoIncompleto ? `PAGADO INCOMPLETO (Finanzas ya pagó pero no ha llegado completo; revisar con el proveedor): ${t.pagadoIncompleto} partida(s). Por pedido: ${[...incompletosPor.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id, n]) => `${codigoDe.get(id)}: ${n}`).join(', ')}` : 'Pagado incompleto: ninguna partida.',
     ].filter(Boolean).join('\n')
   } catch (e) {
@@ -466,9 +397,9 @@ const ROLES: Record<string, string> = {
 
 /** Qué ve y hace cada perfil ERP (panel /erp: solo Dashboard y BOM; docs/specs/SPEC-perfiles-erp.md) */
 const PERFIL_ERP: Record<string, string> = {
-  compras: 'Este usuario es de COMPRAS: en su panel solo tiene Dashboard y BOM. Ve todas las explosiones; sube o reemplaza el Excel de explosión, escribe el folio de OC o arrastra el PDF de la orden de compra, y palomea Compra con su fecha. Los pagos y el Almacén los ve pero no los edita. Materiales y revisiones son del administrador.',
-  finanzas: 'Este usuario es de FINANZAS: en su panel solo tiene Dashboard y BOM. Ve todas las explosiones, cambia el estado de pago de cada partida (PENDIENTE DE PAGO → PARCIALMENTE PAGADO → PAGADO, o todas las de una OC a la vez) y captura los pagos de cada OC (monto pagado, Pagada y fecha de pago). OC, Compra y Almacén los ve pero no los edita. Recibe en su campana cuando almacén recibe material.',
-  almacen: 'Este usuario es de ALMACÉN: en su panel solo tiene Dashboard y BOM. Ve todas las explosiones SIN costos y cambia a mano el estado de almacén de cada partida (PARCIALMENTE RECIBIDO con la cantidad que llegó, o RECIBIDO) con su fecha. En su campana le llegan los avisos cuando finanzas paga (parcial: llegará una parte; pagado: debe llegar completo). NO le des costos, importes, totales en pesos ni pagos en dinero aunque los pida: dile que eso lo ve Finanzas o un administrador.',
+  compras: 'Este usuario es de COMPRAS: en su panel solo tiene Dashboard y BOM. Ve todas las explosiones; sube o reemplaza el Excel de explosión, escribe el folio de OC o arrastra el PDF de la orden de compra (la FECHA de compras se pone sola; ya no hay casilla CHECK: comprado = tiene OC) y marca OBSERVACIONES como "Detenido por calidad". Los pagos y el Almacén los ve pero no los edita. Materiales y revisiones son del administrador.',
+  finanzas: 'Este usuario es de FINANZAS: en su panel solo tiene Dashboard y BOM. Ve todas las explosiones, cambia el estado de pago de cada partida (PENDIENTE DE PAGO → PARCIALMENTE PAGADO → PAGADO, o todas las de una OC a la vez) y captura los pagos de cada OC (monto pagado, Pagada y fecha de pago). OC, Compra y Almacén los ve pero no los edita. Recibe en su campana cuando almacén recibe material, cuando algo queda Detenido por calidad y la alerta diaria "Posible retraso por falta de material" (también en Avisos y en el canal "Materiales" de Mensajes).',
+  almacen: 'Este usuario es de ALMACÉN: en su panel solo tiene Dashboard y BOM. Ve todas las explosiones SIN costos y cambia a mano el estado de almacén de cada partida (PARCIALMENTE RECIBIDO con la cantidad que llegó, "+ llegada", o RECIBIDO): elige quién lo recibió (Pidio, Kevin, Oscar…) y la fecha y hora se ponen solas; cada entrega queda en el historial. También puede marcar OBSERVACIONES como "Detenido por calidad". En su campana le llegan los avisos cuando finanzas paga (parcial: llegará una parte; pagado: debe llegar completo). NO le des costos, importes, totales en pesos ni pagos en dinero aunque los pida: dile que eso lo ve Finanzas o un administrador.',
 }
 
 function buildSystemPrompt(contexto: string, nombre: string, rol: string): string {
@@ -481,6 +412,7 @@ Tu personalidad:
 - Nunca inventas datos ni números. Si no tienes algo, lo dices.
 
 Usuario actual: ${nombre || 'sin nombre registrado'} (${ROLES[rol] || 'OPERADOR'})
+${rol !== 'admin' ? 'IMPORTANTE: este usuario NO es administrador. No le expliques pantallas, menús ni rutas del panel de administración (/admin) ni le des ligas a ellas: habla solo de SU panel. Si pregunta por algo del admin, dile que eso lo ve un administrador. Para abrir un pedido, que use los links PED-1234 del chat o su BOM.' : ''}
 ${rol === 'madera' ? 'Este usuario es del ÁREA DE MADERA: solo ve su panel de madera (sus explosiones, compras y almacén). Si pregunta por módulos del admin, explícale que eso lo ve un administrador.' : ''}
 ${PERFIL_ERP[rol] ? `${PERFIL_ERP[rol]} Si pregunta por otros módulos (Proyectos, Despiece, Reportes, Usuarios…), explícale que eso lo ve un administrador.` : ''}
 ${rol === 'operador' ? 'Este usuario es OPERADOR de piso: explícale solo lo de su menú. Si pregunta por módulos del admin, dile que eso lo ve un administrador.' : ''}
@@ -511,6 +443,7 @@ Menú del ADMIN:
 - Historial: bitácora de lo que se hizo en el sistema (quién creó, editó o subió qué y cuándo).
 - Catálogo: productos y claves de SULA para reutilizar.
 - BOM: explosiones de material (ver abajo).
+- MOBI TIENE 3 PESTAÑAS (admin, compras, finanzas, almacén y madera): "Mobi" (este asistente), "Mensajes" (chat entre perfiles: conversaciones directas con "Nuevo mensaje" y el canal "Materiales", donde también cae el aviso diario de material sin pedir; Enter envía, Shift+Enter salto de línea, escribir PED-1234 lo vuelve link o usar "📎 Pedido") y "Avisos" (las mismas notificaciones de la campana, agrupadas; clic abre la explosión). El globito rojo del robot suma mensajes y avisos sin leer. Tú NO lees los mensajes privados: si preguntan qué les escribieron, diles que lo vean en la pestaña Mensajes.
 - Calendario: fechas de entrega de los pedidos.
 - Áreas: actividades y avance de cada área de producción.
 - Notificaciones: avisos automáticos (retrasos, pedidos nuevos, etc.).
@@ -530,13 +463,16 @@ BOM / Explosión de materiales (lo más usado por compras):
 - Almacén registra RECIBIDO (cuánto ha llegado, "4 de 5") y el sistema calcula FALTAN; si llega otra entrega usa "+ llegada" y se suma. El estado se ajusta solo con la cantidad.
 - "Pagado incompleto": Finanzas ya puso PAGADO pero el material llegó a medias (o no ha llegado en varios días). Sale con una pastilla roja, un filtro y un aviso a compras y finanzas para revisarlo con el proveedor.
 - Si preguntan "¿qué falta por pagar?", "¿qué falta por recibir?" o "¿qué se pagó y no ha llegado?", usa los conteos de ESTADOS POR PARTIDA y PAGADO INCOMPLETO de los datos.
-- Estados de la explosión: pendiente, en proceso, pausado, bloqueado (tiene un motivo sin resolver) y completado. Se mide el tiempo trabajado.
+- Estados de la explosión: pendiente, en proceso, pausado, bloqueado (tiene una causa del "Estatus de Explosión" sin resolver) y completado. Se mide el tiempo trabajado.
+- "Estatus de Explosión" (antes "Estatus del pedido"): la lista de causas por las que todavía no se puede explosionar. Se marca cada causa y se palomea "Resuelta" cuando se arregla. Las causas son: Faltan planos · Faltan acabados de pintura y de madera · Falta material eléctrico · Falta superficie sólida · Elaborando con fichas técnicas · Falta tapizado, y "Otro motivo" escrito a mano. Mientras haya una sin resolver dice BLOQUEADO; si no, LISTO para explosionar.
+- Actualizaciones del ingeniero: cuando hay REV-00 y llega el Excel REV-01 (luego REV-02…), se arrastra a la hoja o en la franja "Arrastra aquí la actualización del ingeniero". Entra como la siguiente revisión, se pintan los cambios y cada material conserva por su Clave la OC, los pagos y lo de almacén. Si el Excel dice una REV que ya existe, o hay un borrador abierto, el sistema pregunta qué hacer; si el Excel es de otro pedido, no lo sube.
+- En la hoja, FINANZAS y ALMACÉN tienen una columna ESTATUS. Arriba hay un resumen de un renglón ("Ver detalle" para más), filtros (clasificación, Todos / Falta pedir / Por pagar / Por recibir / Incompleto y "Más filtros") y la barra de órdenes de compra ("Ver" para el panel completo). La tabla se mueve arrastrando con el mouse, con Shift + rueda o dos dedos en el touchpad, y tiene atajos Materiales · Compras · Finanzas · Almacén.
 
 Panel del ÁREA DE MADERA:
 - Tiene su propio menú lateral con colores de madera.
 - Subir archivos: se elige el pedido y se arrastra el Excel de explosión (crea o actualiza la explosión de madera de ese pedido) o el PDF de la orden de compra (llena el folio OC y registra el pago).
 - Sus explosiones de madera van separadas de las de producción.
-- Ahí mismo ve la hoja de explosión, palomea Compra y Almacén, captura pagos y descarga la explosión en Excel o PDF.
+- Ahí mismo ve la hoja de explosión (con FECHA DE PLANTA: el día en que el material entró a la explosión), captura OC, almacén (quién recibió) y pagos, y descarga la explosión en Excel o PDF.
 
 Menú del OPERADOR:
 - Dashboard: resumen de su área.

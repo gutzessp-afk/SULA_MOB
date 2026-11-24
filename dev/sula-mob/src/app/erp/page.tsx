@@ -13,6 +13,7 @@
  * RUTA: src/app/erp/page.tsx
  */
 
+import { TemaToggle } from '@/components/TemaToggle';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, AlertTriangle, ArrowRight, FileCheck2, FileWarning, Loader2, PackageCheck, ShoppingCart, Truck, Wallet } from 'lucide-react';
@@ -103,10 +104,13 @@ export default function ErpDashboard() {
   const t = TITULOS[perfil];
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-[11px] font-bold tracking-[0.18em] uppercase" style={{ color: PERFILES[perfil].claro }}>{PERFILES[perfil].etiqueta}</p>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">{t.titulo}</h1>
-        <p className="text-sm text-white/50 mt-1">{t.sub}</p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-[11px] font-bold tracking-[0.18em] uppercase" style={{ color: PERFILES[perfil].claro }}>{PERFILES[perfil].etiqueta}</p>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">{t.titulo}</h1>
+          <p className="text-sm text-white/50 mt-1">{t.sub}</p>
+        </div>
+        <TemaToggle />
       </div>
 
       {(error || errorOcs) && (

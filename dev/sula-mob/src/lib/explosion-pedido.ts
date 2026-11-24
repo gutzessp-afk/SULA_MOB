@@ -20,7 +20,7 @@
 
 import { motivosSinResolver } from '@/lib/bom-motivos'
 import { agregarFolio, soloNumero, type OrdenCompraLeida, type PartidaOC } from '@/lib/explosion-oc'
-import { normalizar } from '@/lib/explosion-revisiones'
+import { fechaMx, hoyMexico, normalizar } from '@/lib/explosion-revisiones'
 import { ultimaRevision, type Supabase } from '@/lib/explosion-servidor'
 import { registrarActividad } from '@/lib/registrar-actividad'
 
@@ -131,6 +131,25 @@ export async function explosionParaExcel(
  * Escribe el folio en la columna OC de cada material cuya Clave viene en la orden y registra la OC
  * (si el folio ya estaba en esa explosión, se reemplaza y lo pagado se conserva).
  */
+/** Fecha de una OC → 'AAAA-MM-DD' (acepta '2026-11-12', '12/11/2026' y '12/11/26'); null si no trae */
+export function fechaDeOc(texto: unknown): string | null {
+  const t = String(texto ?? '').trim()
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(t)
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`
+  const mx = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(t)
+  if (!mx) return null
+  const anio = mx[3].length === 2 ? `20${mx[3]}` : mx[3]
+  const ymd = `${anio}-${mx[2].padStart(2, '0')}-${mx[1].padStart(2, '0')}`
+  return Number.isNaN(Date.parse(ymd)) ? null : ymd
+}
+
+/**
+ * Aplica una OC a la revisión: en cada material cuya Clave viene en la OC escribe su folio en ORDEN DE
+ * COMPRA (sin repetir; si ya tenía otro: "4444, 5621") y en FECHA (compras) la fecha DE LA OC. Si el
+ * material tiene varias OC, la de la más reciente. La OC manda: aunque se haya corregido a mano, al volver
+ * a subirla regresa su fecha. Si el PDF no trae fecha se usa la de hoy (sin_fecha = true, para avisar).
+ * CHECK (comprado) no se toca. Lo usan la hoja (admin, compras), el panel de madera y las OC en espera.
+ */
 export async function aplicarOrdenCompra(
   supabase: Supabase,
   explosionId: string,
@@ -138,8 +157,8 @@ export async function aplicarOrdenCompra(
   orden: OrdenCompraLeida,
   archivoNombre: string,
   subidoPor: string,
-): Promise<{ registro: Record<string, unknown>; actualizadas: number; no_encontradas: PartidaOC[] } | { error: string }> {
-  const { data: lineas, error: errL } = await supabase.from('bom_revision_lineas').select('id, clave, oc').eq('revision_id', revisionId)
+): Promise<{ registro: Record<string, unknown>; actualizadas: number; no_encontradas: PartidaOC[]; fecha: string; sin_fecha: boolean } | { error: string }> {
+  const { data: lineas, error: errL } = await supabase.from('bom_revision_lineas').select('id, clave, oc, fecha_compra').eq('revision_id', revisionId)
   if (errL) return { error: errL.message }
   const porClave = new Map<string, NonNullable<typeof lineas>>()
   for (const l of lineas ?? []) {
@@ -147,21 +166,34 @@ export async function aplicarOrdenCompra(
     if (k) porClave.set(k, [...(porClave.get(k) ?? []), l])
   }
 
-  const cambios = new Map<string, string>()
+  const fechaPdf = fechaDeOc(orden.fecha)
+  const fechaOc = fechaPdf ?? hoyMexico()
+  // Fechas de las otras OC de esta explosión (para "la más reciente" cuando un material tiene varias)
+  const { data: otras } = await supabase.from('bom_ordenes_compra').select('folio, fecha').eq('explosion_id', explosionId)
+  const fechaDeFolio = new Map<string, string>()
+  for (const o of otras ?? []) { const f = fechaDeOc(o.fecha); if (f) fechaDeFolio.set(String(o.folio), f) }
+  fechaDeFolio.set(orden.folio, fechaOc)
+
+  const cambios = new Map<string, { oc: string; fecha_compra: string }>()
   const partidas = orden.partidas.map(p => {
     const destino = porClave.get(normalizar(p.clave)) ?? []
     for (const l of destino) {
-      const nuevo = agregarFolio(cambios.get(l.id) ?? l.oc, orden.folio)
-      if (nuevo !== l.oc) cambios.set(l.id, nuevo)
+      const oc = agregarFolio(cambios.get(l.id)?.oc ?? l.oc, orden.folio)
+      const fechas = oc.split(/[,;/]+/).map(f => fechaDeFolio.get(f.trim())).filter((f): f is string => !!f)
+      const fecha_compra = fechas.sort().at(-1) ?? fechaOc
+      cambios.set(l.id, { oc, fecha_compra })
     }
     return { ...p, encontrada: destino.length > 0 }
   })
 
+  // Se valida que cada material de verdad se guardó (0 renglones sin error = la BD no lo permitió)
   const resultados = await Promise.all(
-    [...cambios].map(([id, oc]) => supabase.from('bom_revision_lineas').update({ oc }).eq('id', id)),
+    [...cambios].map(([id, campos]) => supabase.from('bom_revision_lineas').update(campos).eq('id', id).select('id')),
   )
   const fallo = resultados.find(r => r.error)
   if (fallo?.error) return { error: fallo.error.message }
+  const sinGuardar = resultados.filter(r => !r.data?.length).length
+  if (sinGuardar) return { error: `${sinGuardar} material(es) de la OC ${orden.folio} no se guardaron (la base de datos no lo permitió).` }
 
   const { data: registro, error } = await supabase
     .from('bom_ordenes_compra')
@@ -184,7 +216,7 @@ export async function aplicarOrdenCompra(
     .single()
   if (error) return { error: error.message }
 
-  return { registro, actualizadas: cambios.size, no_encontradas: partidas.filter(p => !p.encontrada) }
+  return { registro, actualizadas: cambios.size, no_encontradas: partidas.filter(p => !p.encontrada), fecha: fechaOc, sin_fecha: !fechaPdf }
 }
 
 /* ═══ OC en espera ═══ */
@@ -248,6 +280,7 @@ export async function aplicarOcEnEspera(
     }
     const r = await aplicarOrdenCompra(supabase, explosionId, revision.id, orden, String(oc.archivo_nombre ?? ''), subidoPor)
     if ('error' in r) { avisos.push(`OC ${orden.folio} sigue en espera: ${r.error}`); continue }
+    if (r.sin_fecha) avisos.push(`La OC ${orden.folio} no trae fecha: se puso la de hoy (${fechaMx(r.fecha)}).`)
     const { error } = await supabase.from('bom_ordenes_compra').delete().eq('id', oc.id)
     if (error) avisos.push(`OC ${orden.folio} se aplicó pero no se pudo quitar de "en espera": ${error.message}`)
     aplicadas++

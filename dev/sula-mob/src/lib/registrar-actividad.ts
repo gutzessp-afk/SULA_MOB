@@ -10,7 +10,7 @@
  * RUTA: src/lib/registrar-actividad.ts
  */
 
-import { cookies } from 'next/headers'
+import { sesionVerificada } from '@/lib/sesion'
 import { supabaseServidor } from '@/lib/admin-api'
 
 export const TIPOS_ACTIVIDAD = [
@@ -18,7 +18,7 @@ export const TIPOS_ACTIVIDAD = [
   'plano_analizado', 'plano_actualizado', 'despiece_generado',
   'bom_iniciado', 'bom_completado',
   // Estados de FINANZAS y ALMACÉN de una partida de la explosión (src/app/api/bom/revisiones/compras)
-  'bom_estado_pago', 'bom_estado_almacen',
+  'bom_estado_pago', 'bom_estado_almacen', 'bom_observacion',
 ] as const
 
 export type TipoActividad = (typeof TIPOS_ACTIVIDAD)[number]
@@ -50,10 +50,8 @@ export async function registrarActividad(registro: RegistroActividad) {
 
 /** Usuario de la cookie de sesión. Los admins de Supabase Auth no traen nombre: se usa su correo */
 export async function obtenerUsuarioDeSesion(): Promise<{ id: string; nombre: string }> {
-  try {
-    const s = JSON.parse((await cookies()).get('sula_session')?.value || '{}')
-    return { id: s.id || '', nombre: s.nombre || s.username || s.correo || 'Admin' }
-  } catch {
-    return { id: '', nombre: 'Admin' }
-  }
+  // Sesión firmada y verificada (src/lib/sesion.ts); sin sesión válida no hay id
+  const s = await sesionVerificada()
+  if (!s) return { id: '', nombre: 'Desconocido' }
+  return { id: s.id, nombre: s.nombre || s.username || String(s.correo ?? '').split('@')[0] || 'Admin' }
 }

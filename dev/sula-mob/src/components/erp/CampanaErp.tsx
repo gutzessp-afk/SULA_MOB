@@ -15,7 +15,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Bell, CheckCheck, PackageCheck, Wallet } from 'lucide-react'
+import { AlertTriangle, Bell, CheckCheck, MessageCircle, PackageCheck, ShieldAlert, Wallet } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useConsultaPeriodica } from '@/hooks/useConsultaPeriodica'
 import { getAvisos, marcarAvisoLeido, marcarTodosLeidos, type AvisoErp } from '@/app/erp/notificaciones-actions'
@@ -81,7 +81,9 @@ export default function CampanaErp({ usuarioId }: { usuarioId: string }) {
       setAvisos(prev => prev.map(x => (x.id === a.id ? { ...x, leida: true } : x)))
       await marcarAvisoLeido(a.id)
     }
-    router.push(a.explosionId ? `/erp/bom/${a.explosionId}` : '/erp/bom')
+    // Aviso de chat: abre la conversación en Mobi (src/components/MobiChat.tsx escucha el evento)
+    if (a.conversacionId) { window.dispatchEvent(new CustomEvent('mobi-abrir', { detail: { conversacionId: a.conversacionId } })); return }
+    router.push(a.explosionId ? `/ir/bom/${a.explosionId}` : '/erp/bom')
   }
 
   async function leerTodas() {
@@ -121,7 +123,12 @@ export default function CampanaErp({ usuarioId }: { usuarioId: string }) {
             {error && <p className="px-4 py-3 text-xs text-red-300">{error}</p>}
             {!error && avisos.length === 0 && <p className="px-4 py-8 text-center text-xs text-slate-500">No tienes avisos todavía</p>}
             {avisos.map(a => {
-              const pago = a.tipo === 'bom_pago'
+              // Ícono y color por tipo: pago · almacén · detenido por calidad · posible retraso por material sin pedir
+              const estilo = a.tipo === 'bom_pago' ? { css: 'bg-blue-500/15 text-blue-300', Icono: Wallet }
+                : a.tipo === 'bom_calidad' ? { css: 'bg-red-500/15 text-red-300', Icono: ShieldAlert }
+                : a.tipo === 'retraso_material' ? { css: 'bg-amber-500/15 text-amber-300', Icono: AlertTriangle }
+                : a.tipo === 'chat' ? { css: 'bg-sky-500/15 text-sky-300', Icono: MessageCircle }
+                : { css: 'bg-emerald-500/15 text-emerald-300', Icono: PackageCheck }
               return (
                 <button
                   key={a.id}
@@ -129,8 +136,8 @@ export default function CampanaErp({ usuarioId }: { usuarioId: string }) {
                   onClick={() => void abrir(a)}
                   className={`w-full text-left flex items-start gap-3 px-4 py-3 border-b border-white/[0.06] last:border-0 hover:bg-white/[0.05] transition ${a.leida ? 'opacity-60' : ''}`}
                 >
-                  <div className={`p-2 rounded-lg flex-shrink-0 ${pago ? 'bg-blue-500/15 text-blue-300' : 'bg-emerald-500/15 text-emerald-300'}`}>
-                    {pago ? <Wallet className="w-3.5 h-3.5" /> : <PackageCheck className="w-3.5 h-3.5" />}
+                  <div className={`p-2 rounded-lg flex-shrink-0 ${estilo.css}`}>
+                    <estilo.Icono className="w-3.5 h-3.5" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs text-white leading-snug">{a.mensaje}</p>

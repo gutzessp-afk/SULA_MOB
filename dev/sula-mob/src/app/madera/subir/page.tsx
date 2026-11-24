@@ -33,7 +33,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, ChevronDown, Download, FileText, Loader2, Search, Trees, X } from 'lucide-react';
 import { ESTATUS_BOM, estatusBom } from '@/lib/bom-tiempo';
-import { etiquetaRev } from '@/lib/explosion-revisiones';
+import { etiquetaRev, fechaMx } from '@/lib/explosion-revisiones';
 import { HojaExplosion } from '@/app/admin/bom/[id]/HojaExplosion';
 import { motivosSinResolver } from '@/lib/bom-motivos';
 
@@ -234,10 +234,13 @@ export default function MaderaSubir() {
     const pedidosOc = o.partidas.length - fuera.length;
     const total = Number(o.total) || 0;
     const porPagar = Math.max(0, total - (Number(o.monto_pagado) || 0));
+    // Proveedor y fecha de la OC (la que quedó en FECHA de compras)
+    const datosOc = [o.proveedor, fechaMx(typeof r.datos.fecha === 'string' ? r.datos.fecha : null)].filter(Boolean).join(', ');
     const salida: Resultado[] = [{
       tipo: 'ok',
-      texto: `OC ${o.folio}${o.proveedor ? ` (${o.proveedor})` : ''}: ${pedidosOc} material${pedidosOc === 1 ? ' quedó' : 'es quedaron'} como PEDIDO${fuera.length ? `; ${fuera.length} clave${fuera.length === 1 ? ' no está' : 's no están'} en la explosión` : ''}${total ? ` · total $${dinero(total)} · ${porPagar ? `por pagar $${dinero(porPagar)}` : 'pagada'}` : ''}.`,
+      texto: `OC ${o.folio}${datosOc ? ` (${datosOc})` : ''}: ${pedidosOc} material${pedidosOc === 1 ? ' quedó' : 'es quedaron'} con OC y fecha${fuera.length ? ` · ${fuera.length} clave${fuera.length === 1 ? ' no está' : 's no están'} en la explosión (${fuera.map(p => p.clave).join(', ')})` : ''}${total ? ` · total $${dinero(total)} · ${porPagar ? `por pagar $${dinero(porPagar)}` : 'pagada'}` : ''}.`,
     }];
+    if (r.datos.sin_fecha) salida.push({ tipo: 'aviso', texto: `La OC ${o.folio} no trae fecha: se puso la de hoy.` });
     // Claves de la OC que no están en la explosión: aviso, no error
     for (const p of fuera) salida.push({ tipo: 'aviso', texto: `La OC ${o.folio} trae ${p.clave} (${p.descripcion.slice(0, 60)}), que no está en la explosión.` });
     const otro = otroPedido(numeroPedido(o.referencia));

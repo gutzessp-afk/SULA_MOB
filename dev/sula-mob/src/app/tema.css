@@ -1,10 +1,71 @@
 /*
  * tema.css
  * ────────
- * Animación de entrada de las secciones y el tema azul.
+ * Animación de entrada de las secciones y los temas Negro (el de siempre), Azul y Blanco.
  * Va fuera de las capas de Tailwind, así que gana a las utilidades sin !important.
- * El tema se elige con data-theme en <html> (src/components/TemaToggle.tsx).
+ * El tema se elige con data-theme en <html> (src/components/TemaToggle.tsx):
+ * sin atributo = Negro, 'azul' y 'blanco'.
  */
+
+/* ── Variables del tema (las usan las tarjetas y gráficas nuevas del dashboard) ── */
+:root {
+  --d-tarjeta: rgb(255 255 255 / 0.05);
+  --d-tarjeta-solida: #0b0f17;
+  --d-borde: rgb(255 255 255 / 0.08);
+  --d-suave: rgb(255 255 255 / 0.05);
+  --d-texto: #ffffff;
+  --d-texto-2: rgb(255 255 255 / 0.65);
+  --d-texto-3: rgb(255 255 255 / 0.42);
+  --d-acento: #2563eb;
+  --d-acento-texto: #60a5fa;
+  --d-sombra: none;
+  --d-desenfoque: blur(24px);
+  /* Mobi (src/components/MobiChat.tsx y MobiRobot.tsx) */
+  --m-ventana: rgb(10 14 26 / 0.95);
+  --m-borde: rgb(255 255 255 / 0.08);
+  --m-sombra: 0 8px 32px rgb(0 0 0 / 0.5);
+  --m-globo: rgb(255 255 255 / 0.04);
+  --m-globo-texto: rgb(255 255 255 / 0.9);
+  --m-barra: #080c16;
+  --m-campo: rgb(255 255 255 / 0.04);
+  --m-texto: #ffffff;
+  --m-texto-2: rgb(255 255 255 / 0.7);
+  --m-placeholder: rgb(255 255 255 / 0.3);
+  --m-robot-1: #505878;
+  --m-robot-2: #3a4055;
+  --m-robot-borde: #5a6070;
+  --m-robot-pantalla: #2a2f3b;
+}
+html[data-theme='azul'] {
+  --d-tarjeta: rgb(18 36 74 / 0.8);
+  --d-tarjeta-solida: #12244a;
+  --d-borde: rgb(96 165 250 / 0.16);
+  --d-suave: rgb(96 165 250 / 0.08);
+  --d-texto: #ffffff;
+  --d-texto-2: rgb(255 255 255 / 0.72);
+  --d-texto-3: rgb(219 234 254 / 0.5);
+  --d-acento: #60a5fa;
+  --d-acento-texto: #93c5fd;
+  --m-ventana: rgb(13 30 66 / 0.96);
+  --m-borde: rgb(96 165 250 / 0.18);
+  --m-globo: rgb(96 165 250 / 0.1);
+  --m-barra: #0b1a3a;
+  --m-campo: rgb(96 165 250 / 0.08);
+  --m-placeholder: rgb(219 234 254 / 0.45);
+}
+html[data-theme='blanco'] {
+  --d-tarjeta: #ffffff;
+  --d-tarjeta-solida: #ffffff;
+  --d-borde: #e4e7ec;
+  --d-suave: #f2f4f7;
+  --d-texto: #101828;
+  --d-texto-2: #475467;
+  --d-texto-3: #667085;
+  --d-acento: #1d4ed8;
+  --d-acento-texto: #1d4ed8;
+  --d-sombra: 0 1px 2px rgb(16 24 40 / 0.05), 0 1px 3px rgb(16 24 40 / 0.06);
+  --d-desenfoque: none;
+}
 
 /* ── Entrada escalonada: cada sección sube y aparece; el retraso va en style ── */
 @keyframes sula-entrada {
@@ -25,13 +86,24 @@
   animation: sula-latido 0.3s ease-out;
 }
 
+/* Tarjeta de la parte de arriba del dashboard: se adapta sola a los 3 temas */
+.tarjeta-d {
+  background-color: var(--d-tarjeta);
+  border: 1px solid var(--d-borde);
+  box-shadow: var(--d-sombra);
+  -webkit-backdrop-filter: var(--d-desenfoque);
+  backdrop-filter: var(--d-desenfoque);
+  transition: background-color 0.3s ease, border-color 0.3s ease;
+}
+a.tarjeta-d:hover { border-color: color-mix(in srgb, var(--d-acento) 45%, transparent); }
+
 /* ── Tema azul: fondo azul marino, paneles con tinte azul y halos más intensos ── */
 html[data-theme='azul'] body,
 html[data-theme='azul'] .sula-fondo {
-  background-color: #0d1f40;
+  background-color: #0b1a3a;
 }
 html[data-theme='azul'] .sula-panel {
-  background-color: rgb(23 37 84 / 0.55);
+  background-color: rgb(18 36 74 / 0.6);
   border-color: rgb(96 165 250 / 0.14);
 }
 html[data-theme='azul'] .sula-orbe {
@@ -63,3 +135,180 @@ body,
 .sula-hoja {
   animation: sula-hoja 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* ══ Tema blanco ══════════════════════════════════════════════════════════════
+ * Solo dentro del panel del admin (.sula-admin, src/app/admin/layout.tsx): el resto
+ * de la app sigue oscuro aunque el navegador tenga guardado "blanco".
+ * El admin está hecho con clases de tema oscuro (texto blanco, vidrio blanco translúcido):
+ * aquí se traducen a texto oscuro sobre claro para que todo se lea. Las tarjetas nuevas
+ * del dashboard usan las variables --d-* y no dependen de esto.
+ */
+html[data-theme='blanco'] .sula-admin.sula-fondo {
+  background-color: #f5f7fb;
+  color: #101828;
+}
+html[data-theme='blanco'] .sula-admin .sula-foto { opacity: 0.05; }
+html[data-theme='blanco'] .sula-admin .sula-orbe { display: none; }
+/* El logo es blanco con transparencia: sobre blanco se invierte (el azul se conserva con hue-rotate) */
+html[data-theme='blanco'] .sula-admin img[src*='SULA_MOB_logo'] { filter: invert(1) hue-rotate(180deg); }
+html[data-theme='blanco'] .sula-admin .sula-panel {
+  background-color: rgb(255 255 255 / 0.94);
+  border-color: #e4e7ec;
+}
+
+/* Texto: blanco → casi negro; las opacidades se vuelven grises legibles */
+html[data-theme='blanco'] .sula-admin :is(.text-white, .text-slate-100, .text-slate-200, [class~='text-white/90'], [class~='text-white/85']) { color: #101828; }
+html[data-theme='blanco'] .sula-admin :is(.text-slate-300, [class~='text-white/80'], [class~='text-white/75'], [class~='text-white/70'], [class~='text-white/65']) { color: #344054; }
+html[data-theme='blanco'] .sula-admin :is(.text-slate-400, [class~='text-white/60'], [class~='text-white/55'], [class~='text-white/50']) { color: #475467; }
+html[data-theme='blanco'] .sula-admin :is(.text-slate-500, [class~='text-white/45'], [class~='text-white/40'], [class~='text-white/35'], [class~='text-white/30']) { color: #667085; }
+html[data-theme='blanco'] .sula-admin :is([class~='text-white/25'], [class~='text-white/20'], [class~='text-white/15']) { color: #98a2b3; }
+
+/* Acentos más oscuros para que contrasten sobre blanco */
+html[data-theme='blanco'] .sula-admin :is(.text-blue-300, .text-blue-400) { color: #1d4ed8; }
+html[data-theme='blanco'] .sula-admin :is(.text-sky-300, .text-sky-400) { color: #0369a1; }
+html[data-theme='blanco'] .sula-admin :is(.text-emerald-300, .text-emerald-400, .text-green-400, [class~='text-emerald-400/80']) { color: #047857; }
+html[data-theme='blanco'] .sula-admin :is(.text-red-300, .text-red-400) { color: #b91c1c; }
+html[data-theme='blanco'] .sula-admin :is(.text-amber-300, .text-amber-400, .text-yellow-300, .text-yellow-400) { color: #a16207; }
+html[data-theme='blanco'] .sula-admin [class*='placeholder:text-white']::placeholder { color: #98a2b3; }
+html[data-theme='blanco'] .sula-admin :is(.text-orange-300, .text-orange-400) { color: #c2410c; }
+html[data-theme='blanco'] .sula-admin :is(.text-violet-400, .text-purple-400) { color: #6d28d9; }
+html[data-theme='blanco'] .sula-admin :is(.text-cyan-400) { color: #0e7490; }
+html[data-theme='blanco'] .sula-admin :is(.text-pink-400) { color: #be185d; }
+
+/* Vidrio blanco translúcido → gris muy tenue; las tarjetas con desenfoque → blancas con sombra */
+html[data-theme='blanco'] .sula-admin :is([class~='bg-white/[0.015]'], [class~='bg-white/[0.02]'], [class~='bg-white/[0.03]'], [class~='bg-white/[0.04]'], [class~='bg-white/[0.05]'], [class~='bg-white/[0.06]'], [class~='bg-white/[0.07]'], [class~='bg-white/[0.08]'], [class~='bg-white/[0.09]'], [class~='bg-white/[0.1]'], [class~='bg-white/[0.12]'], [class~='bg-white/[0.14]'], [class~='bg-white/[0.15]'], [class~='bg-white/5'], [class~='bg-white/10'], [class~='bg-white/15'], [class~='bg-white/20']) {
+  background-color: rgb(16 24 40 / 0.04);
+}
+html[data-theme='blanco'] .sula-admin [class*='backdrop-blur'][class*='bg-white/'] {
+  background-color: #ffffff;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 0.05), 0 1px 3px rgb(16 24 40 / 0.06);
+}
+html[data-theme='blanco'] .sula-admin [class*='hover:bg-white/']:hover { background-color: rgb(16 24 40 / 0.06); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-[#0b0f17]'], [class*='bg-[#0B0F17]'], [class*='bg-[#121824]'], [class*='bg-[#0d1117]'], [class*='bg-[#0d111a]'], [class*='bg-[#0e1017]'], [class*='bg-[#0a0e1a]'], [class*='bg-[#111827]'], [class*='bg-[#0E131F]']) {
+  background-color: #ffffff;
+}
+html[data-theme='blanco'] .sula-admin :is([class~='bg-black/15'], [class~='bg-black/20'], [class~='bg-black/25'], [class~='bg-black/30'], [class~='bg-black/40']) { background-color: #eaecf0; }
+
+/* Bordes y separadores */
+html[data-theme='blanco'] .sula-admin [class*='border-white/'] { border-color: #e4e7ec; }
+html[data-theme='blanco'] .sula-admin [class*='divide-white/'] > * { border-color: #eaecf0; }
+html[data-theme='blanco'] .sula-admin :is([class*='via-white/']) { --tw-gradient-via: #e4e7ec; }
+
+/* Sobre botones y etiquetas de color sólido el texto se queda blanco */
+html[data-theme='blanco'] .sula-admin :is([class~='bg-blue-500'], [class~='bg-blue-600'], [class~='bg-blue-700'], [class~='bg-red-500'], [class~='bg-red-600'], [class~='bg-emerald-500'], [class~='bg-emerald-600'], [class~='bg-green-600'], [class~='bg-amber-500'], [class~='bg-amber-600'], [class~='bg-orange-500'], [class~='bg-orange-600'], [class~='bg-violet-600'], [class~='bg-sky-600']):is(.text-white, [class*='text-white/']),
+html[data-theme='blanco'] .sula-admin :is([class~='bg-blue-500'], [class~='bg-blue-600'], [class~='bg-blue-700'], [class~='bg-red-500'], [class~='bg-red-600'], [class~='bg-emerald-500'], [class~='bg-emerald-600'], [class~='bg-green-600'], [class~='bg-amber-500'], [class~='bg-amber-600'], [class~='bg-orange-500'], [class~='bg-orange-600'], [class~='bg-violet-600'], [class~='bg-sky-600']) :is(.text-white, [class*='text-white/']) {
+  color: #ffffff;
+}
+
+
+/* ══ Mobi: robot con los colores del tema (CSS gana a los atributos fill/stroke del SVG) ══ */
+.mobi-robot [fill='#505878'], .mobi-robot stop[stop-color='#505878'] { fill: var(--m-robot-1); stop-color: var(--m-robot-1); }
+.mobi-robot [fill='#3a4055'], .mobi-robot stop[stop-color='#3a4055'] { fill: var(--m-robot-2); stop-color: var(--m-robot-2); }
+.mobi-robot [fill='#5a6070'] { fill: var(--m-robot-borde); }
+.mobi-robot [stroke='#5a6070'] { stroke: var(--m-robot-borde); }
+.mobi-robot [fill='#2a2f3b'] { fill: var(--m-robot-pantalla); }
+
+/* Mobi en Blanco (admin, /erp y /madera; el operador se queda oscuro): ventana blanca, globos de
+   Mobi gris claro con texto oscuro, los del usuario azules con texto blanco (ya lo son) */
+html[data-theme='blanco'] .sula-admin {
+  --m-ventana: #ffffff;
+  --m-borde: #e4e7ec;
+  --m-sombra: 0 12px 32px rgb(16 24 40 / 0.18);
+  --m-globo: #f2f4f7;
+  --m-globo-texto: #101828;
+  --m-barra: #f9fafb;
+  --m-campo: #ffffff;
+  --m-texto: #101828;
+  --m-texto-2: #475467;
+  --m-placeholder: #667085;
+  --m-robot-1: #e2e8f0;
+  --m-robot-2: #cbd5e1;
+  --m-robot-borde: #64748b;
+  --m-robot-pantalla: #1e293b;
+}
+
+/* ══ Píldora activa (filtros y pestañas): Negro/Azul → blanca con texto oscuro · Blanco → azul con texto blanco ══ */
+.sula-pildora-activa { background-color: #ffffff; color: #0f172a; }
+html[data-theme='blanco'] .sula-pildora-activa { background-color: #1d4ed8; color: #ffffff; }
+
+
+/* ══ Tema blanco — más reglas (spec 23-nov: que todo el admin, /erp y /madera se lean) ══════════════
+ * Acentos claros (text-*-100…400, con o sin opacidad) → su tono oscuro, para que contrasten sobre blanco
+ * (ej. botones "Abrir despiece" / "Ver despiece" cian claro, pestañas activas cian, avisos verdes).
+ */
+html[data-theme='blanco'] .sula-admin :is(.text-red-100, [class*=' text-red-100/'], [class^='text-red-100/'], .text-red-200, [class*=' text-red-200/'], [class^='text-red-200/'], .text-red-300, [class*=' text-red-300/'], [class^='text-red-300/'], .text-red-400, [class*=' text-red-400/'], [class^='text-red-400/']) { color: #b91c1c; }
+html[data-theme='blanco'] .sula-admin :is(.text-rose-100, [class*=' text-rose-100/'], [class^='text-rose-100/'], .text-rose-200, [class*=' text-rose-200/'], [class^='text-rose-200/'], .text-rose-300, [class*=' text-rose-300/'], [class^='text-rose-300/'], .text-rose-400, [class*=' text-rose-400/'], [class^='text-rose-400/']) { color: #be123c; }
+html[data-theme='blanco'] .sula-admin :is(.text-pink-100, [class*=' text-pink-100/'], [class^='text-pink-100/'], .text-pink-200, [class*=' text-pink-200/'], [class^='text-pink-200/'], .text-pink-300, [class*=' text-pink-300/'], [class^='text-pink-300/'], .text-pink-400, [class*=' text-pink-400/'], [class^='text-pink-400/']) { color: #be185d; }
+html[data-theme='blanco'] .sula-admin :is(.text-fuchsia-100, [class*=' text-fuchsia-100/'], [class^='text-fuchsia-100/'], .text-fuchsia-200, [class*=' text-fuchsia-200/'], [class^='text-fuchsia-200/'], .text-fuchsia-300, [class*=' text-fuchsia-300/'], [class^='text-fuchsia-300/'], .text-fuchsia-400, [class*=' text-fuchsia-400/'], [class^='text-fuchsia-400/']) { color: #a21caf; }
+html[data-theme='blanco'] .sula-admin :is(.text-purple-100, [class*=' text-purple-100/'], [class^='text-purple-100/'], .text-purple-200, [class*=' text-purple-200/'], [class^='text-purple-200/'], .text-purple-300, [class*=' text-purple-300/'], [class^='text-purple-300/'], .text-purple-400, [class*=' text-purple-400/'], [class^='text-purple-400/']) { color: #7e22ce; }
+html[data-theme='blanco'] .sula-admin :is(.text-violet-100, [class*=' text-violet-100/'], [class^='text-violet-100/'], .text-violet-200, [class*=' text-violet-200/'], [class^='text-violet-200/'], .text-violet-300, [class*=' text-violet-300/'], [class^='text-violet-300/'], .text-violet-400, [class*=' text-violet-400/'], [class^='text-violet-400/']) { color: #6d28d9; }
+html[data-theme='blanco'] .sula-admin :is(.text-indigo-100, [class*=' text-indigo-100/'], [class^='text-indigo-100/'], .text-indigo-200, [class*=' text-indigo-200/'], [class^='text-indigo-200/'], .text-indigo-300, [class*=' text-indigo-300/'], [class^='text-indigo-300/'], .text-indigo-400, [class*=' text-indigo-400/'], [class^='text-indigo-400/']) { color: #4338ca; }
+html[data-theme='blanco'] .sula-admin :is(.text-blue-100, [class*=' text-blue-100/'], [class^='text-blue-100/'], .text-blue-200, [class*=' text-blue-200/'], [class^='text-blue-200/'], .text-blue-300, [class*=' text-blue-300/'], [class^='text-blue-300/'], .text-blue-400, [class*=' text-blue-400/'], [class^='text-blue-400/']) { color: #1d4ed8; }
+html[data-theme='blanco'] .sula-admin :is(.text-sky-100, [class*=' text-sky-100/'], [class^='text-sky-100/'], .text-sky-200, [class*=' text-sky-200/'], [class^='text-sky-200/'], .text-sky-300, [class*=' text-sky-300/'], [class^='text-sky-300/'], .text-sky-400, [class*=' text-sky-400/'], [class^='text-sky-400/']) { color: #0369a1; }
+html[data-theme='blanco'] .sula-admin :is(.text-cyan-100, [class*=' text-cyan-100/'], [class^='text-cyan-100/'], .text-cyan-200, [class*=' text-cyan-200/'], [class^='text-cyan-200/'], .text-cyan-300, [class*=' text-cyan-300/'], [class^='text-cyan-300/'], .text-cyan-400, [class*=' text-cyan-400/'], [class^='text-cyan-400/']) { color: #0e7490; }
+html[data-theme='blanco'] .sula-admin :is(.text-teal-100, [class*=' text-teal-100/'], [class^='text-teal-100/'], .text-teal-200, [class*=' text-teal-200/'], [class^='text-teal-200/'], .text-teal-300, [class*=' text-teal-300/'], [class^='text-teal-300/'], .text-teal-400, [class*=' text-teal-400/'], [class^='text-teal-400/']) { color: #0f766e; }
+html[data-theme='blanco'] .sula-admin :is(.text-emerald-100, [class*=' text-emerald-100/'], [class^='text-emerald-100/'], .text-emerald-200, [class*=' text-emerald-200/'], [class^='text-emerald-200/'], .text-emerald-300, [class*=' text-emerald-300/'], [class^='text-emerald-300/'], .text-emerald-400, [class*=' text-emerald-400/'], [class^='text-emerald-400/']) { color: #047857; }
+html[data-theme='blanco'] .sula-admin :is(.text-green-100, [class*=' text-green-100/'], [class^='text-green-100/'], .text-green-200, [class*=' text-green-200/'], [class^='text-green-200/'], .text-green-300, [class*=' text-green-300/'], [class^='text-green-300/'], .text-green-400, [class*=' text-green-400/'], [class^='text-green-400/']) { color: #15803d; }
+html[data-theme='blanco'] .sula-admin :is(.text-lime-100, [class*=' text-lime-100/'], [class^='text-lime-100/'], .text-lime-200, [class*=' text-lime-200/'], [class^='text-lime-200/'], .text-lime-300, [class*=' text-lime-300/'], [class^='text-lime-300/'], .text-lime-400, [class*=' text-lime-400/'], [class^='text-lime-400/']) { color: #4d7c0f; }
+html[data-theme='blanco'] .sula-admin :is(.text-yellow-100, [class*=' text-yellow-100/'], [class^='text-yellow-100/'], .text-yellow-200, [class*=' text-yellow-200/'], [class^='text-yellow-200/'], .text-yellow-300, [class*=' text-yellow-300/'], [class^='text-yellow-300/'], .text-yellow-400, [class*=' text-yellow-400/'], [class^='text-yellow-400/']) { color: #a16207; }
+html[data-theme='blanco'] .sula-admin :is(.text-amber-100, [class*=' text-amber-100/'], [class^='text-amber-100/'], .text-amber-200, [class*=' text-amber-200/'], [class^='text-amber-200/'], .text-amber-300, [class*=' text-amber-300/'], [class^='text-amber-300/'], .text-amber-400, [class*=' text-amber-400/'], [class^='text-amber-400/']) { color: #b45309; }
+html[data-theme='blanco'] .sula-admin :is(.text-orange-100, [class*=' text-orange-100/'], [class^='text-orange-100/'], .text-orange-200, [class*=' text-orange-200/'], [class^='text-orange-200/'], .text-orange-300, [class*=' text-orange-300/'], [class^='text-orange-300/'], .text-orange-400, [class*=' text-orange-400/'], [class^='text-orange-400/']) { color: #c2410c; }
+
+/* Íconos y textos muy tenues: mínimo 3:1 sobre blanco */
+html[data-theme='blanco'] .sula-admin :is([class~='text-white/25'], [class~='text-white/20'], [class~='text-white/15'], [class~='text-white/10']) { color: #858d9c; }
+html[data-theme='blanco'] .sula-admin :is(.text-slate-600, .text-gray-400, .text-gray-500, .text-zinc-400, .text-zinc-500) { color: #667085; }
+html[data-theme='blanco'] .sula-admin :is(.text-gray-300, .text-zinc-300, .text-gray-200, .text-zinc-200) { color: #344054; }
+
+/* Fondo de color sólido (500–900 sin transparencia o con /80–/95, negro, o degradado que arranca en
+   un color sólido): conserva su texto blanco. Los tintes translúcidos (bg-red-500/20, from-white/[0.1]…)
+   NO cuentan: sobre ellos el texto se vuelve oscuro como en el resto. */
+html[data-theme='blanco'] .sula-admin :is([class~='bg-red-500'], [class*='bg-red-500/8'], [class*='bg-red-500/9'], [class~='bg-red-600'], [class*='bg-red-600/8'], [class*='bg-red-600/9'], [class~='bg-red-700'], [class*='bg-red-700/8'], [class*='bg-red-700/9'], [class~='bg-red-800'], [class*='bg-red-800/8'], [class*='bg-red-800/9'], [class~='bg-red-900'], [class*='bg-red-900/8'], [class*='bg-red-900/9'], [class~='bg-rose-500'], [class*='bg-rose-500/8'], [class*='bg-rose-500/9'], [class~='bg-rose-600'], [class*='bg-rose-600/8'], [class*='bg-rose-600/9'], [class~='bg-rose-700'], [class*='bg-rose-700/8'], [class*='bg-rose-700/9'], [class~='bg-rose-800'], [class*='bg-rose-800/8'], [class*='bg-rose-800/9'], [class~='bg-rose-900'], [class*='bg-rose-900/8'], [class*='bg-rose-900/9'], [class~='bg-pink-500'], [class*='bg-pink-500/8'], [class*='bg-pink-500/9'], [class~='bg-pink-600'], [class*='bg-pink-600/8'], [class*='bg-pink-600/9'], [class~='bg-pink-700'], [class*='bg-pink-700/8'], [class*='bg-pink-700/9'], [class~='bg-pink-800'], [class*='bg-pink-800/8'], [class*='bg-pink-800/9'], [class~='bg-pink-900'], [class*='bg-pink-900/8'], [class*='bg-pink-900/9'], [class~='bg-fuchsia-500'], [class*='bg-fuchsia-500/8'], [class*='bg-fuchsia-500/9'], [class~='bg-fuchsia-600'], [class*='bg-fuchsia-600/8'], [class*='bg-fuchsia-600/9'], [class~='bg-fuchsia-700'], [class*='bg-fuchsia-700/8'], [class*='bg-fuchsia-700/9'], [class~='bg-fuchsia-800'], [class*='bg-fuchsia-800/8'], [class*='bg-fuchsia-800/9'], [class~='bg-fuchsia-900'], [class*='bg-fuchsia-900/8'], [class*='bg-fuchsia-900/9'], [class~='bg-purple-500'], [class*='bg-purple-500/8'], [class*='bg-purple-500/9'], [class~='bg-purple-600'], [class*='bg-purple-600/8'], [class*='bg-purple-600/9'], [class~='bg-purple-700'], [class*='bg-purple-700/8'], [class*='bg-purple-700/9'], [class~='bg-purple-800'], [class*='bg-purple-800/8'], [class*='bg-purple-800/9'], [class~='bg-purple-900'], [class*='bg-purple-900/8'], [class*='bg-purple-900/9'], [class~='bg-violet-500'], [class*='bg-violet-500/8'], [class*='bg-violet-500/9'], [class~='bg-violet-600'], [class*='bg-violet-600/8'], [class*='bg-violet-600/9'], [class~='bg-violet-700'], [class*='bg-violet-700/8'], [class*='bg-violet-700/9'], [class~='bg-violet-800'], [class*='bg-violet-800/8'], [class*='bg-violet-800/9'], [class~='bg-violet-900'], [class*='bg-violet-900/8'], [class*='bg-violet-900/9'], [class~='bg-indigo-500'], [class*='bg-indigo-500/8'], [class*='bg-indigo-500/9'], [class~='bg-indigo-600'], [class*='bg-indigo-600/8'], [class*='bg-indigo-600/9'], [class~='bg-indigo-700'], [class*='bg-indigo-700/8'], [class*='bg-indigo-700/9'], [class~='bg-indigo-800'], [class*='bg-indigo-800/8'], [class*='bg-indigo-800/9'], [class~='bg-indigo-900'], [class*='bg-indigo-900/8'], [class*='bg-indigo-900/9'], [class~='bg-blue-500'], [class*='bg-blue-500/8'], [class*='bg-blue-500/9'], [class~='bg-blue-600'], [class*='bg-blue-600/8'], [class*='bg-blue-600/9'], [class~='bg-blue-700'], [class*='bg-blue-700/8'], [class*='bg-blue-700/9'], [class~='bg-blue-800'], [class*='bg-blue-800/8'], [class*='bg-blue-800/9'], [class~='bg-blue-900'], [class*='bg-blue-900/8'], [class*='bg-blue-900/9'], [class~='bg-sky-500'], [class*='bg-sky-500/8'], [class*='bg-sky-500/9'], [class~='bg-sky-600'], [class*='bg-sky-600/8'], [class*='bg-sky-600/9'], [class~='bg-sky-700'], [class*='bg-sky-700/8'], [class*='bg-sky-700/9'], [class~='bg-sky-800'], [class*='bg-sky-800/8'], [class*='bg-sky-800/9'], [class~='bg-sky-900'], [class*='bg-sky-900/8'], [class*='bg-sky-900/9'], [class~='bg-cyan-500'], [class*='bg-cyan-500/8'], [class*='bg-cyan-500/9'], [class~='bg-cyan-600'], [class*='bg-cyan-600/8'], [class*='bg-cyan-600/9'], [class~='bg-cyan-700'], [class*='bg-cyan-700/8'], [class*='bg-cyan-700/9'], [class~='bg-cyan-800'], [class*='bg-cyan-800/8'], [class*='bg-cyan-800/9'], [class~='bg-cyan-900'], [class*='bg-cyan-900/8'], [class*='bg-cyan-900/9'], [class~='bg-teal-500'], [class*='bg-teal-500/8'], [class*='bg-teal-500/9'], [class~='bg-teal-600'], [class*='bg-teal-600/8'], [class*='bg-teal-600/9'], [class~='bg-teal-700'], [class*='bg-teal-700/8'], [class*='bg-teal-700/9'], [class~='bg-teal-800'], [class*='bg-teal-800/8'], [class*='bg-teal-800/9'], [class~='bg-teal-900'], [class*='bg-teal-900/8'], [class*='bg-teal-900/9'], [class~='bg-emerald-500'], [class*='bg-emerald-500/8'], [class*='bg-emerald-500/9'], [class~='bg-emerald-600'], [class*='bg-emerald-600/8'], [class*='bg-emerald-600/9'], [class~='bg-emerald-700'], [class*='bg-emerald-700/8'], [class*='bg-emerald-700/9'], [class~='bg-emerald-800'], [class*='bg-emerald-800/8'], [class*='bg-emerald-800/9'], [class~='bg-emerald-900'], [class*='bg-emerald-900/8'], [class*='bg-emerald-900/9'], [class~='bg-green-500'], [class*='bg-green-500/8'], [class*='bg-green-500/9'], [class~='bg-green-600'], [class*='bg-green-600/8'], [class*='bg-green-600/9'], [class~='bg-green-700'], [class*='bg-green-700/8'], [class*='bg-green-700/9'], [class~='bg-green-800'], [class*='bg-green-800/8'], [class*='bg-green-800/9'], [class~='bg-green-900'], [class*='bg-green-900/8'], [class*='bg-green-900/9'], [class~='bg-lime-500'], [class*='bg-lime-500/8'], [class*='bg-lime-500/9'], [class~='bg-lime-600'], [class*='bg-lime-600/8'], [class*='bg-lime-600/9'], [class~='bg-lime-700'], [class*='bg-lime-700/8'], [class*='bg-lime-700/9'], [class~='bg-lime-800'], [class*='bg-lime-800/8'], [class*='bg-lime-800/9'], [class~='bg-lime-900'], [class*='bg-lime-900/8'], [class*='bg-lime-900/9'], [class~='bg-yellow-500'], [class*='bg-yellow-500/8'], [class*='bg-yellow-500/9'], [class~='bg-yellow-600'], [class*='bg-yellow-600/8'], [class*='bg-yellow-600/9'], [class~='bg-yellow-700'], [class*='bg-yellow-700/8'], [class*='bg-yellow-700/9'], [class~='bg-yellow-800'], [class*='bg-yellow-800/8'], [class*='bg-yellow-800/9'], [class~='bg-yellow-900'], [class*='bg-yellow-900/8'], [class*='bg-yellow-900/9'], [class~='bg-amber-500'], [class*='bg-amber-500/8'], [class*='bg-amber-500/9'], [class~='bg-amber-600'], [class*='bg-amber-600/8'], [class*='bg-amber-600/9'], [class~='bg-amber-700'], [class*='bg-amber-700/8'], [class*='bg-amber-700/9'], [class~='bg-amber-800'], [class*='bg-amber-800/8'], [class*='bg-amber-800/9'], [class~='bg-amber-900'], [class*='bg-amber-900/8'], [class*='bg-amber-900/9'], [class~='bg-orange-500'], [class*='bg-orange-500/8'], [class*='bg-orange-500/9'], [class~='bg-orange-600'], [class*='bg-orange-600/8'], [class*='bg-orange-600/9'], [class~='bg-orange-700'], [class*='bg-orange-700/8'], [class*='bg-orange-700/9'], [class~='bg-orange-800'], [class*='bg-orange-800/8'], [class*='bg-orange-800/9'], [class~='bg-orange-900'], [class*='bg-orange-900/8'], [class*='bg-orange-900/9'], [class~='bg-slate-500'], [class*='bg-slate-500/8'], [class*='bg-slate-500/9'], [class~='bg-slate-600'], [class*='bg-slate-600/8'], [class*='bg-slate-600/9'], [class~='bg-slate-700'], [class*='bg-slate-700/8'], [class*='bg-slate-700/9'], [class~='bg-gray-500'], [class*='bg-gray-500/8'], [class*='bg-gray-500/9'], [class~='bg-gray-600'], [class*='bg-gray-600/8'], [class*='bg-gray-600/9'], [class~='bg-gray-700'], [class*='bg-gray-700/8'], [class*='bg-gray-700/9'], [class~='bg-zinc-500'], [class*='bg-zinc-500/8'], [class*='bg-zinc-500/9'], [class~='bg-zinc-600'], [class*='bg-zinc-600/8'], [class*='bg-zinc-600/9'], [class~='bg-zinc-700'], [class*='bg-zinc-700/8'], [class*='bg-zinc-700/9'], [class~='bg-neutral-500'], [class*='bg-neutral-500/8'], [class*='bg-neutral-500/9'], [class~='bg-neutral-600'], [class*='bg-neutral-600/8'], [class*='bg-neutral-600/9'], [class~='bg-neutral-700'], [class*='bg-neutral-700/8'], [class*='bg-neutral-700/9'], [class~='bg-stone-500'], [class*='bg-stone-500/8'], [class*='bg-stone-500/9'], [class~='bg-stone-600'], [class*='bg-stone-600/8'], [class*='bg-stone-600/9'], [class~='bg-stone-700'], [class*='bg-stone-700/8'], [class*='bg-stone-700/9'], [class~='bg-black'], [class*='bg-gradient-to'][class~='from-red-500'], [class*='bg-gradient-to'][class*='from-red-500/8'], [class*='bg-gradient-to'][class*='from-red-500/9'], [class*='bg-gradient-to'][class~='from-red-600'], [class*='bg-gradient-to'][class*='from-red-600/8'], [class*='bg-gradient-to'][class*='from-red-600/9'], [class*='bg-gradient-to'][class~='from-red-700'], [class*='bg-gradient-to'][class*='from-red-700/8'], [class*='bg-gradient-to'][class*='from-red-700/9'], [class*='bg-gradient-to'][class~='from-rose-500'], [class*='bg-gradient-to'][class*='from-rose-500/8'], [class*='bg-gradient-to'][class*='from-rose-500/9'], [class*='bg-gradient-to'][class~='from-rose-600'], [class*='bg-gradient-to'][class*='from-rose-600/8'], [class*='bg-gradient-to'][class*='from-rose-600/9'], [class*='bg-gradient-to'][class~='from-rose-700'], [class*='bg-gradient-to'][class*='from-rose-700/8'], [class*='bg-gradient-to'][class*='from-rose-700/9'], [class*='bg-gradient-to'][class~='from-pink-500'], [class*='bg-gradient-to'][class*='from-pink-500/8'], [class*='bg-gradient-to'][class*='from-pink-500/9'], [class*='bg-gradient-to'][class~='from-pink-600'], [class*='bg-gradient-to'][class*='from-pink-600/8'], [class*='bg-gradient-to'][class*='from-pink-600/9'], [class*='bg-gradient-to'][class~='from-pink-700'], [class*='bg-gradient-to'][class*='from-pink-700/8'], [class*='bg-gradient-to'][class*='from-pink-700/9'], [class*='bg-gradient-to'][class~='from-fuchsia-500'], [class*='bg-gradient-to'][class*='from-fuchsia-500/8'], [class*='bg-gradient-to'][class*='from-fuchsia-500/9'], [class*='bg-gradient-to'][class~='from-fuchsia-600'], [class*='bg-gradient-to'][class*='from-fuchsia-600/8'], [class*='bg-gradient-to'][class*='from-fuchsia-600/9'], [class*='bg-gradient-to'][class~='from-fuchsia-700'], [class*='bg-gradient-to'][class*='from-fuchsia-700/8'], [class*='bg-gradient-to'][class*='from-fuchsia-700/9'], [class*='bg-gradient-to'][class~='from-purple-500'], [class*='bg-gradient-to'][class*='from-purple-500/8'], [class*='bg-gradient-to'][class*='from-purple-500/9'], [class*='bg-gradient-to'][class~='from-purple-600'], [class*='bg-gradient-to'][class*='from-purple-600/8'], [class*='bg-gradient-to'][class*='from-purple-600/9'], [class*='bg-gradient-to'][class~='from-purple-700'], [class*='bg-gradient-to'][class*='from-purple-700/8'], [class*='bg-gradient-to'][class*='from-purple-700/9'], [class*='bg-gradient-to'][class~='from-violet-500'], [class*='bg-gradient-to'][class*='from-violet-500/8'], [class*='bg-gradient-to'][class*='from-violet-500/9'], [class*='bg-gradient-to'][class~='from-violet-600'], [class*='bg-gradient-to'][class*='from-violet-600/8'], [class*='bg-gradient-to'][class*='from-violet-600/9'], [class*='bg-gradient-to'][class~='from-violet-700'], [class*='bg-gradient-to'][class*='from-violet-700/8'], [class*='bg-gradient-to'][class*='from-violet-700/9'], [class*='bg-gradient-to'][class~='from-indigo-500'], [class*='bg-gradient-to'][class*='from-indigo-500/8'], [class*='bg-gradient-to'][class*='from-indigo-500/9'], [class*='bg-gradient-to'][class~='from-indigo-600'], [class*='bg-gradient-to'][class*='from-indigo-600/8'], [class*='bg-gradient-to'][class*='from-indigo-600/9'], [class*='bg-gradient-to'][class~='from-indigo-700'], [class*='bg-gradient-to'][class*='from-indigo-700/8'], [class*='bg-gradient-to'][class*='from-indigo-700/9'], [class*='bg-gradient-to'][class~='from-blue-500'], [class*='bg-gradient-to'][class*='from-blue-500/8'], [class*='bg-gradient-to'][class*='from-blue-500/9'], [class*='bg-gradient-to'][class~='from-blue-600'], [class*='bg-gradient-to'][class*='from-blue-600/8'], [class*='bg-gradient-to'][class*='from-blue-600/9'], [class*='bg-gradient-to'][class~='from-blue-700'], [class*='bg-gradient-to'][class*='from-blue-700/8'], [class*='bg-gradient-to'][class*='from-blue-700/9'], [class*='bg-gradient-to'][class~='from-sky-500'], [class*='bg-gradient-to'][class*='from-sky-500/8'], [class*='bg-gradient-to'][class*='from-sky-500/9'], [class*='bg-gradient-to'][class~='from-sky-600'], [class*='bg-gradient-to'][class*='from-sky-600/8'], [class*='bg-gradient-to'][class*='from-sky-600/9'], [class*='bg-gradient-to'][class~='from-sky-700'], [class*='bg-gradient-to'][class*='from-sky-700/8'], [class*='bg-gradient-to'][class*='from-sky-700/9'], [class*='bg-gradient-to'][class~='from-cyan-500'], [class*='bg-gradient-to'][class*='from-cyan-500/8'], [class*='bg-gradient-to'][class*='from-cyan-500/9'], [class*='bg-gradient-to'][class~='from-cyan-600'], [class*='bg-gradient-to'][class*='from-cyan-600/8'], [class*='bg-gradient-to'][class*='from-cyan-600/9'], [class*='bg-gradient-to'][class~='from-cyan-700'], [class*='bg-gradient-to'][class*='from-cyan-700/8'], [class*='bg-gradient-to'][class*='from-cyan-700/9'], [class*='bg-gradient-to'][class~='from-teal-500'], [class*='bg-gradient-to'][class*='from-teal-500/8'], [class*='bg-gradient-to'][class*='from-teal-500/9'], [class*='bg-gradient-to'][class~='from-teal-600'], [class*='bg-gradient-to'][class*='from-teal-600/8'], [class*='bg-gradient-to'][class*='from-teal-600/9'], [class*='bg-gradient-to'][class~='from-teal-700'], [class*='bg-gradient-to'][class*='from-teal-700/8'], [class*='bg-gradient-to'][class*='from-teal-700/9'], [class*='bg-gradient-to'][class~='from-emerald-500'], [class*='bg-gradient-to'][class*='from-emerald-500/8'], [class*='bg-gradient-to'][class*='from-emerald-500/9'], [class*='bg-gradient-to'][class~='from-emerald-600'], [class*='bg-gradient-to'][class*='from-emerald-600/8'], [class*='bg-gradient-to'][class*='from-emerald-600/9'], [class*='bg-gradient-to'][class~='from-emerald-700'], [class*='bg-gradient-to'][class*='from-emerald-700/8'], [class*='bg-gradient-to'][class*='from-emerald-700/9'], [class*='bg-gradient-to'][class~='from-green-500'], [class*='bg-gradient-to'][class*='from-green-500/8'], [class*='bg-gradient-to'][class*='from-green-500/9'], [class*='bg-gradient-to'][class~='from-green-600'], [class*='bg-gradient-to'][class*='from-green-600/8'], [class*='bg-gradient-to'][class*='from-green-600/9'], [class*='bg-gradient-to'][class~='from-green-700'], [class*='bg-gradient-to'][class*='from-green-700/8'], [class*='bg-gradient-to'][class*='from-green-700/9'], [class*='bg-gradient-to'][class~='from-lime-500'], [class*='bg-gradient-to'][class*='from-lime-500/8'], [class*='bg-gradient-to'][class*='from-lime-500/9'], [class*='bg-gradient-to'][class~='from-lime-600'], [class*='bg-gradient-to'][class*='from-lime-600/8'], [class*='bg-gradient-to'][class*='from-lime-600/9'], [class*='bg-gradient-to'][class~='from-lime-700'], [class*='bg-gradient-to'][class*='from-lime-700/8'], [class*='bg-gradient-to'][class*='from-lime-700/9'], [class*='bg-gradient-to'][class~='from-yellow-500'], [class*='bg-gradient-to'][class*='from-yellow-500/8'], [class*='bg-gradient-to'][class*='from-yellow-500/9'], [class*='bg-gradient-to'][class~='from-yellow-600'], [class*='bg-gradient-to'][class*='from-yellow-600/8'], [class*='bg-gradient-to'][class*='from-yellow-600/9'], [class*='bg-gradient-to'][class~='from-yellow-700'], [class*='bg-gradient-to'][class*='from-yellow-700/8'], [class*='bg-gradient-to'][class*='from-yellow-700/9'], [class*='bg-gradient-to'][class~='from-amber-500'], [class*='bg-gradient-to'][class*='from-amber-500/8'], [class*='bg-gradient-to'][class*='from-amber-500/9'], [class*='bg-gradient-to'][class~='from-amber-600'], [class*='bg-gradient-to'][class*='from-amber-600/8'], [class*='bg-gradient-to'][class*='from-amber-600/9'], [class*='bg-gradient-to'][class~='from-amber-700'], [class*='bg-gradient-to'][class*='from-amber-700/8'], [class*='bg-gradient-to'][class*='from-amber-700/9'], [class*='bg-gradient-to'][class~='from-orange-500'], [class*='bg-gradient-to'][class*='from-orange-500/8'], [class*='bg-gradient-to'][class*='from-orange-500/9'], [class*='bg-gradient-to'][class~='from-orange-600'], [class*='bg-gradient-to'][class*='from-orange-600/8'], [class*='bg-gradient-to'][class*='from-orange-600/9'], [class*='bg-gradient-to'][class~='from-orange-700'], [class*='bg-gradient-to'][class*='from-orange-700/8'], [class*='bg-gradient-to'][class*='from-orange-700/9']):is([class~='text-white'], [class*='text-white/'], .text-slate-100, .text-slate-200),
+html[data-theme='blanco'] .sula-admin :is([class~='bg-red-500'], [class*='bg-red-500/8'], [class*='bg-red-500/9'], [class~='bg-red-600'], [class*='bg-red-600/8'], [class*='bg-red-600/9'], [class~='bg-red-700'], [class*='bg-red-700/8'], [class*='bg-red-700/9'], [class~='bg-red-800'], [class*='bg-red-800/8'], [class*='bg-red-800/9'], [class~='bg-red-900'], [class*='bg-red-900/8'], [class*='bg-red-900/9'], [class~='bg-rose-500'], [class*='bg-rose-500/8'], [class*='bg-rose-500/9'], [class~='bg-rose-600'], [class*='bg-rose-600/8'], [class*='bg-rose-600/9'], [class~='bg-rose-700'], [class*='bg-rose-700/8'], [class*='bg-rose-700/9'], [class~='bg-rose-800'], [class*='bg-rose-800/8'], [class*='bg-rose-800/9'], [class~='bg-rose-900'], [class*='bg-rose-900/8'], [class*='bg-rose-900/9'], [class~='bg-pink-500'], [class*='bg-pink-500/8'], [class*='bg-pink-500/9'], [class~='bg-pink-600'], [class*='bg-pink-600/8'], [class*='bg-pink-600/9'], [class~='bg-pink-700'], [class*='bg-pink-700/8'], [class*='bg-pink-700/9'], [class~='bg-pink-800'], [class*='bg-pink-800/8'], [class*='bg-pink-800/9'], [class~='bg-pink-900'], [class*='bg-pink-900/8'], [class*='bg-pink-900/9'], [class~='bg-fuchsia-500'], [class*='bg-fuchsia-500/8'], [class*='bg-fuchsia-500/9'], [class~='bg-fuchsia-600'], [class*='bg-fuchsia-600/8'], [class*='bg-fuchsia-600/9'], [class~='bg-fuchsia-700'], [class*='bg-fuchsia-700/8'], [class*='bg-fuchsia-700/9'], [class~='bg-fuchsia-800'], [class*='bg-fuchsia-800/8'], [class*='bg-fuchsia-800/9'], [class~='bg-fuchsia-900'], [class*='bg-fuchsia-900/8'], [class*='bg-fuchsia-900/9'], [class~='bg-purple-500'], [class*='bg-purple-500/8'], [class*='bg-purple-500/9'], [class~='bg-purple-600'], [class*='bg-purple-600/8'], [class*='bg-purple-600/9'], [class~='bg-purple-700'], [class*='bg-purple-700/8'], [class*='bg-purple-700/9'], [class~='bg-purple-800'], [class*='bg-purple-800/8'], [class*='bg-purple-800/9'], [class~='bg-purple-900'], [class*='bg-purple-900/8'], [class*='bg-purple-900/9'], [class~='bg-violet-500'], [class*='bg-violet-500/8'], [class*='bg-violet-500/9'], [class~='bg-violet-600'], [class*='bg-violet-600/8'], [class*='bg-violet-600/9'], [class~='bg-violet-700'], [class*='bg-violet-700/8'], [class*='bg-violet-700/9'], [class~='bg-violet-800'], [class*='bg-violet-800/8'], [class*='bg-violet-800/9'], [class~='bg-violet-900'], [class*='bg-violet-900/8'], [class*='bg-violet-900/9'], [class~='bg-indigo-500'], [class*='bg-indigo-500/8'], [class*='bg-indigo-500/9'], [class~='bg-indigo-600'], [class*='bg-indigo-600/8'], [class*='bg-indigo-600/9'], [class~='bg-indigo-700'], [class*='bg-indigo-700/8'], [class*='bg-indigo-700/9'], [class~='bg-indigo-800'], [class*='bg-indigo-800/8'], [class*='bg-indigo-800/9'], [class~='bg-indigo-900'], [class*='bg-indigo-900/8'], [class*='bg-indigo-900/9'], [class~='bg-blue-500'], [class*='bg-blue-500/8'], [class*='bg-blue-500/9'], [class~='bg-blue-600'], [class*='bg-blue-600/8'], [class*='bg-blue-600/9'], [class~='bg-blue-700'], [class*='bg-blue-700/8'], [class*='bg-blue-700/9'], [class~='bg-blue-800'], [class*='bg-blue-800/8'], [class*='bg-blue-800/9'], [class~='bg-blue-900'], [class*='bg-blue-900/8'], [class*='bg-blue-900/9'], [class~='bg-sky-500'], [class*='bg-sky-500/8'], [class*='bg-sky-500/9'], [class~='bg-sky-600'], [class*='bg-sky-600/8'], [class*='bg-sky-600/9'], [class~='bg-sky-700'], [class*='bg-sky-700/8'], [class*='bg-sky-700/9'], [class~='bg-sky-800'], [class*='bg-sky-800/8'], [class*='bg-sky-800/9'], [class~='bg-sky-900'], [class*='bg-sky-900/8'], [class*='bg-sky-900/9'], [class~='bg-cyan-500'], [class*='bg-cyan-500/8'], [class*='bg-cyan-500/9'], [class~='bg-cyan-600'], [class*='bg-cyan-600/8'], [class*='bg-cyan-600/9'], [class~='bg-cyan-700'], [class*='bg-cyan-700/8'], [class*='bg-cyan-700/9'], [class~='bg-cyan-800'], [class*='bg-cyan-800/8'], [class*='bg-cyan-800/9'], [class~='bg-cyan-900'], [class*='bg-cyan-900/8'], [class*='bg-cyan-900/9'], [class~='bg-teal-500'], [class*='bg-teal-500/8'], [class*='bg-teal-500/9'], [class~='bg-teal-600'], [class*='bg-teal-600/8'], [class*='bg-teal-600/9'], [class~='bg-teal-700'], [class*='bg-teal-700/8'], [class*='bg-teal-700/9'], [class~='bg-teal-800'], [class*='bg-teal-800/8'], [class*='bg-teal-800/9'], [class~='bg-teal-900'], [class*='bg-teal-900/8'], [class*='bg-teal-900/9'], [class~='bg-emerald-500'], [class*='bg-emerald-500/8'], [class*='bg-emerald-500/9'], [class~='bg-emerald-600'], [class*='bg-emerald-600/8'], [class*='bg-emerald-600/9'], [class~='bg-emerald-700'], [class*='bg-emerald-700/8'], [class*='bg-emerald-700/9'], [class~='bg-emerald-800'], [class*='bg-emerald-800/8'], [class*='bg-emerald-800/9'], [class~='bg-emerald-900'], [class*='bg-emerald-900/8'], [class*='bg-emerald-900/9'], [class~='bg-green-500'], [class*='bg-green-500/8'], [class*='bg-green-500/9'], [class~='bg-green-600'], [class*='bg-green-600/8'], [class*='bg-green-600/9'], [class~='bg-green-700'], [class*='bg-green-700/8'], [class*='bg-green-700/9'], [class~='bg-green-800'], [class*='bg-green-800/8'], [class*='bg-green-800/9'], [class~='bg-green-900'], [class*='bg-green-900/8'], [class*='bg-green-900/9'], [class~='bg-lime-500'], [class*='bg-lime-500/8'], [class*='bg-lime-500/9'], [class~='bg-lime-600'], [class*='bg-lime-600/8'], [class*='bg-lime-600/9'], [class~='bg-lime-700'], [class*='bg-lime-700/8'], [class*='bg-lime-700/9'], [class~='bg-lime-800'], [class*='bg-lime-800/8'], [class*='bg-lime-800/9'], [class~='bg-lime-900'], [class*='bg-lime-900/8'], [class*='bg-lime-900/9'], [class~='bg-yellow-500'], [class*='bg-yellow-500/8'], [class*='bg-yellow-500/9'], [class~='bg-yellow-600'], [class*='bg-yellow-600/8'], [class*='bg-yellow-600/9'], [class~='bg-yellow-700'], [class*='bg-yellow-700/8'], [class*='bg-yellow-700/9'], [class~='bg-yellow-800'], [class*='bg-yellow-800/8'], [class*='bg-yellow-800/9'], [class~='bg-yellow-900'], [class*='bg-yellow-900/8'], [class*='bg-yellow-900/9'], [class~='bg-amber-500'], [class*='bg-amber-500/8'], [class*='bg-amber-500/9'], [class~='bg-amber-600'], [class*='bg-amber-600/8'], [class*='bg-amber-600/9'], [class~='bg-amber-700'], [class*='bg-amber-700/8'], [class*='bg-amber-700/9'], [class~='bg-amber-800'], [class*='bg-amber-800/8'], [class*='bg-amber-800/9'], [class~='bg-amber-900'], [class*='bg-amber-900/8'], [class*='bg-amber-900/9'], [class~='bg-orange-500'], [class*='bg-orange-500/8'], [class*='bg-orange-500/9'], [class~='bg-orange-600'], [class*='bg-orange-600/8'], [class*='bg-orange-600/9'], [class~='bg-orange-700'], [class*='bg-orange-700/8'], [class*='bg-orange-700/9'], [class~='bg-orange-800'], [class*='bg-orange-800/8'], [class*='bg-orange-800/9'], [class~='bg-orange-900'], [class*='bg-orange-900/8'], [class*='bg-orange-900/9'], [class~='bg-slate-500'], [class*='bg-slate-500/8'], [class*='bg-slate-500/9'], [class~='bg-slate-600'], [class*='bg-slate-600/8'], [class*='bg-slate-600/9'], [class~='bg-slate-700'], [class*='bg-slate-700/8'], [class*='bg-slate-700/9'], [class~='bg-gray-500'], [class*='bg-gray-500/8'], [class*='bg-gray-500/9'], [class~='bg-gray-600'], [class*='bg-gray-600/8'], [class*='bg-gray-600/9'], [class~='bg-gray-700'], [class*='bg-gray-700/8'], [class*='bg-gray-700/9'], [class~='bg-zinc-500'], [class*='bg-zinc-500/8'], [class*='bg-zinc-500/9'], [class~='bg-zinc-600'], [class*='bg-zinc-600/8'], [class*='bg-zinc-600/9'], [class~='bg-zinc-700'], [class*='bg-zinc-700/8'], [class*='bg-zinc-700/9'], [class~='bg-neutral-500'], [class*='bg-neutral-500/8'], [class*='bg-neutral-500/9'], [class~='bg-neutral-600'], [class*='bg-neutral-600/8'], [class*='bg-neutral-600/9'], [class~='bg-neutral-700'], [class*='bg-neutral-700/8'], [class*='bg-neutral-700/9'], [class~='bg-stone-500'], [class*='bg-stone-500/8'], [class*='bg-stone-500/9'], [class~='bg-stone-600'], [class*='bg-stone-600/8'], [class*='bg-stone-600/9'], [class~='bg-stone-700'], [class*='bg-stone-700/8'], [class*='bg-stone-700/9'], [class~='bg-black'], [class*='bg-gradient-to'][class~='from-red-500'], [class*='bg-gradient-to'][class*='from-red-500/8'], [class*='bg-gradient-to'][class*='from-red-500/9'], [class*='bg-gradient-to'][class~='from-red-600'], [class*='bg-gradient-to'][class*='from-red-600/8'], [class*='bg-gradient-to'][class*='from-red-600/9'], [class*='bg-gradient-to'][class~='from-red-700'], [class*='bg-gradient-to'][class*='from-red-700/8'], [class*='bg-gradient-to'][class*='from-red-700/9'], [class*='bg-gradient-to'][class~='from-rose-500'], [class*='bg-gradient-to'][class*='from-rose-500/8'], [class*='bg-gradient-to'][class*='from-rose-500/9'], [class*='bg-gradient-to'][class~='from-rose-600'], [class*='bg-gradient-to'][class*='from-rose-600/8'], [class*='bg-gradient-to'][class*='from-rose-600/9'], [class*='bg-gradient-to'][class~='from-rose-700'], [class*='bg-gradient-to'][class*='from-rose-700/8'], [class*='bg-gradient-to'][class*='from-rose-700/9'], [class*='bg-gradient-to'][class~='from-pink-500'], [class*='bg-gradient-to'][class*='from-pink-500/8'], [class*='bg-gradient-to'][class*='from-pink-500/9'], [class*='bg-gradient-to'][class~='from-pink-600'], [class*='bg-gradient-to'][class*='from-pink-600/8'], [class*='bg-gradient-to'][class*='from-pink-600/9'], [class*='bg-gradient-to'][class~='from-pink-700'], [class*='bg-gradient-to'][class*='from-pink-700/8'], [class*='bg-gradient-to'][class*='from-pink-700/9'], [class*='bg-gradient-to'][class~='from-fuchsia-500'], [class*='bg-gradient-to'][class*='from-fuchsia-500/8'], [class*='bg-gradient-to'][class*='from-fuchsia-500/9'], [class*='bg-gradient-to'][class~='from-fuchsia-600'], [class*='bg-gradient-to'][class*='from-fuchsia-600/8'], [class*='bg-gradient-to'][class*='from-fuchsia-600/9'], [class*='bg-gradient-to'][class~='from-fuchsia-700'], [class*='bg-gradient-to'][class*='from-fuchsia-700/8'], [class*='bg-gradient-to'][class*='from-fuchsia-700/9'], [class*='bg-gradient-to'][class~='from-purple-500'], [class*='bg-gradient-to'][class*='from-purple-500/8'], [class*='bg-gradient-to'][class*='from-purple-500/9'], [class*='bg-gradient-to'][class~='from-purple-600'], [class*='bg-gradient-to'][class*='from-purple-600/8'], [class*='bg-gradient-to'][class*='from-purple-600/9'], [class*='bg-gradient-to'][class~='from-purple-700'], [class*='bg-gradient-to'][class*='from-purple-700/8'], [class*='bg-gradient-to'][class*='from-purple-700/9'], [class*='bg-gradient-to'][class~='from-violet-500'], [class*='bg-gradient-to'][class*='from-violet-500/8'], [class*='bg-gradient-to'][class*='from-violet-500/9'], [class*='bg-gradient-to'][class~='from-violet-600'], [class*='bg-gradient-to'][class*='from-violet-600/8'], [class*='bg-gradient-to'][class*='from-violet-600/9'], [class*='bg-gradient-to'][class~='from-violet-700'], [class*='bg-gradient-to'][class*='from-violet-700/8'], [class*='bg-gradient-to'][class*='from-violet-700/9'], [class*='bg-gradient-to'][class~='from-indigo-500'], [class*='bg-gradient-to'][class*='from-indigo-500/8'], [class*='bg-gradient-to'][class*='from-indigo-500/9'], [class*='bg-gradient-to'][class~='from-indigo-600'], [class*='bg-gradient-to'][class*='from-indigo-600/8'], [class*='bg-gradient-to'][class*='from-indigo-600/9'], [class*='bg-gradient-to'][class~='from-indigo-700'], [class*='bg-gradient-to'][class*='from-indigo-700/8'], [class*='bg-gradient-to'][class*='from-indigo-700/9'], [class*='bg-gradient-to'][class~='from-blue-500'], [class*='bg-gradient-to'][class*='from-blue-500/8'], [class*='bg-gradient-to'][class*='from-blue-500/9'], [class*='bg-gradient-to'][class~='from-blue-600'], [class*='bg-gradient-to'][class*='from-blue-600/8'], [class*='bg-gradient-to'][class*='from-blue-600/9'], [class*='bg-gradient-to'][class~='from-blue-700'], [class*='bg-gradient-to'][class*='from-blue-700/8'], [class*='bg-gradient-to'][class*='from-blue-700/9'], [class*='bg-gradient-to'][class~='from-sky-500'], [class*='bg-gradient-to'][class*='from-sky-500/8'], [class*='bg-gradient-to'][class*='from-sky-500/9'], [class*='bg-gradient-to'][class~='from-sky-600'], [class*='bg-gradient-to'][class*='from-sky-600/8'], [class*='bg-gradient-to'][class*='from-sky-600/9'], [class*='bg-gradient-to'][class~='from-sky-700'], [class*='bg-gradient-to'][class*='from-sky-700/8'], [class*='bg-gradient-to'][class*='from-sky-700/9'], [class*='bg-gradient-to'][class~='from-cyan-500'], [class*='bg-gradient-to'][class*='from-cyan-500/8'], [class*='bg-gradient-to'][class*='from-cyan-500/9'], [class*='bg-gradient-to'][class~='from-cyan-600'], [class*='bg-gradient-to'][class*='from-cyan-600/8'], [class*='bg-gradient-to'][class*='from-cyan-600/9'], [class*='bg-gradient-to'][class~='from-cyan-700'], [class*='bg-gradient-to'][class*='from-cyan-700/8'], [class*='bg-gradient-to'][class*='from-cyan-700/9'], [class*='bg-gradient-to'][class~='from-teal-500'], [class*='bg-gradient-to'][class*='from-teal-500/8'], [class*='bg-gradient-to'][class*='from-teal-500/9'], [class*='bg-gradient-to'][class~='from-teal-600'], [class*='bg-gradient-to'][class*='from-teal-600/8'], [class*='bg-gradient-to'][class*='from-teal-600/9'], [class*='bg-gradient-to'][class~='from-teal-700'], [class*='bg-gradient-to'][class*='from-teal-700/8'], [class*='bg-gradient-to'][class*='from-teal-700/9'], [class*='bg-gradient-to'][class~='from-emerald-500'], [class*='bg-gradient-to'][class*='from-emerald-500/8'], [class*='bg-gradient-to'][class*='from-emerald-500/9'], [class*='bg-gradient-to'][class~='from-emerald-600'], [class*='bg-gradient-to'][class*='from-emerald-600/8'], [class*='bg-gradient-to'][class*='from-emerald-600/9'], [class*='bg-gradient-to'][class~='from-emerald-700'], [class*='bg-gradient-to'][class*='from-emerald-700/8'], [class*='bg-gradient-to'][class*='from-emerald-700/9'], [class*='bg-gradient-to'][class~='from-green-500'], [class*='bg-gradient-to'][class*='from-green-500/8'], [class*='bg-gradient-to'][class*='from-green-500/9'], [class*='bg-gradient-to'][class~='from-green-600'], [class*='bg-gradient-to'][class*='from-green-600/8'], [class*='bg-gradient-to'][class*='from-green-600/9'], [class*='bg-gradient-to'][class~='from-green-700'], [class*='bg-gradient-to'][class*='from-green-700/8'], [class*='bg-gradient-to'][class*='from-green-700/9'], [class*='bg-gradient-to'][class~='from-lime-500'], [class*='bg-gradient-to'][class*='from-lime-500/8'], [class*='bg-gradient-to'][class*='from-lime-500/9'], [class*='bg-gradient-to'][class~='from-lime-600'], [class*='bg-gradient-to'][class*='from-lime-600/8'], [class*='bg-gradient-to'][class*='from-lime-600/9'], [class*='bg-gradient-to'][class~='from-lime-700'], [class*='bg-gradient-to'][class*='from-lime-700/8'], [class*='bg-gradient-to'][class*='from-lime-700/9'], [class*='bg-gradient-to'][class~='from-yellow-500'], [class*='bg-gradient-to'][class*='from-yellow-500/8'], [class*='bg-gradient-to'][class*='from-yellow-500/9'], [class*='bg-gradient-to'][class~='from-yellow-600'], [class*='bg-gradient-to'][class*='from-yellow-600/8'], [class*='bg-gradient-to'][class*='from-yellow-600/9'], [class*='bg-gradient-to'][class~='from-yellow-700'], [class*='bg-gradient-to'][class*='from-yellow-700/8'], [class*='bg-gradient-to'][class*='from-yellow-700/9'], [class*='bg-gradient-to'][class~='from-amber-500'], [class*='bg-gradient-to'][class*='from-amber-500/8'], [class*='bg-gradient-to'][class*='from-amber-500/9'], [class*='bg-gradient-to'][class~='from-amber-600'], [class*='bg-gradient-to'][class*='from-amber-600/8'], [class*='bg-gradient-to'][class*='from-amber-600/9'], [class*='bg-gradient-to'][class~='from-amber-700'], [class*='bg-gradient-to'][class*='from-amber-700/8'], [class*='bg-gradient-to'][class*='from-amber-700/9'], [class*='bg-gradient-to'][class~='from-orange-500'], [class*='bg-gradient-to'][class*='from-orange-500/8'], [class*='bg-gradient-to'][class*='from-orange-500/9'], [class*='bg-gradient-to'][class~='from-orange-600'], [class*='bg-gradient-to'][class*='from-orange-600/8'], [class*='bg-gradient-to'][class*='from-orange-600/9'], [class*='bg-gradient-to'][class~='from-orange-700'], [class*='bg-gradient-to'][class*='from-orange-700/8'], [class*='bg-gradient-to'][class*='from-orange-700/9']) :is([class~='text-white'], [class*='text-white/'], .text-slate-100, .text-slate-200) { color: #ffffff; }
+
+/* Tintes oscuros translúcidos (tarjetas de alerta rojas, etc.) → tinte claro del mismo color */
+html[data-theme='blanco'] .sula-admin :is([class*='bg-red-950/'], [class*='bg-red-900/']) { background-color: color-mix(in srgb, #b91c1c 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-rose-950/'], [class*='bg-rose-900/']) { background-color: color-mix(in srgb, #be123c 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-pink-950/'], [class*='bg-pink-900/']) { background-color: color-mix(in srgb, #be185d 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-fuchsia-950/'], [class*='bg-fuchsia-900/']) { background-color: color-mix(in srgb, #a21caf 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-purple-950/'], [class*='bg-purple-900/']) { background-color: color-mix(in srgb, #7e22ce 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-violet-950/'], [class*='bg-violet-900/']) { background-color: color-mix(in srgb, #6d28d9 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-indigo-950/'], [class*='bg-indigo-900/']) { background-color: color-mix(in srgb, #4338ca 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-blue-950/'], [class*='bg-blue-900/']) { background-color: color-mix(in srgb, #1d4ed8 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-sky-950/'], [class*='bg-sky-900/']) { background-color: color-mix(in srgb, #0369a1 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-cyan-950/'], [class*='bg-cyan-900/']) { background-color: color-mix(in srgb, #0e7490 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-teal-950/'], [class*='bg-teal-900/']) { background-color: color-mix(in srgb, #0f766e 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-emerald-950/'], [class*='bg-emerald-900/']) { background-color: color-mix(in srgb, #047857 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-green-950/'], [class*='bg-green-900/']) { background-color: color-mix(in srgb, #15803d 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-lime-950/'], [class*='bg-lime-900/']) { background-color: color-mix(in srgb, #4d7c0f 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-yellow-950/'], [class*='bg-yellow-900/']) { background-color: color-mix(in srgb, #a16207 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-amber-950/'], [class*='bg-amber-900/']) { background-color: color-mix(in srgb, #b45309 9%, #ffffff); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-orange-950/'], [class*='bg-orange-900/']) { background-color: color-mix(in srgb, #c2410c 9%, #ffffff); }
+
+/* Botones oscuros sólidos (activo del filtro de la hoja, "Listo"…) → azul con texto blanco.
+   Los paneles oscuros (div con bg-slate-800/900) se vuelven gris claro y su texto oscuro (regla de abajo) */
+html[data-theme='blanco'] .sula-admin :is(button, a).bg-slate-900 { background-color: #1d4ed8; border-color: #1d4ed8; }
+html[data-theme='blanco'] .sula-admin :is(button, a):is(.bg-slate-900, .bg-slate-800, .bg-black):is(.text-white, [class*='text-white/']),
+html[data-theme='blanco'] .sula-admin :is(button, a):is(.bg-slate-900, .bg-slate-800, .bg-black) :is(.text-white, [class*='text-white/']) { color: #ffffff; }
+
+/* Píldoras y pestañas activas hechas con blanco/vidrio (bg-white, bg-white/10…) → azul con texto blanco */
+html[data-theme='blanco'] .sula-admin :is([aria-pressed='true'], [aria-selected='true']):is(.bg-white, [class~='bg-white/10'], [class~='bg-white/15'], [class~='bg-white/20'], [class~='bg-white/[0.1]'], [class~='bg-white/[0.12]'], [class~='bg-white/[0.14]'], [class~='bg-white/[0.15]']) {
+  background-color: #1d4ed8; border-color: #1d4ed8; color: #ffffff;
+}
+html[data-theme='blanco'] .sula-admin :is([aria-pressed='true'], [aria-selected='true']):is(.bg-white, [class~='bg-white/10'], [class~='bg-white/15'], [class~='bg-white/20'], [class~='bg-white/[0.1]'], [class~='bg-white/[0.12]'], [class~='bg-white/[0.14]'], [class~='bg-white/[0.15]']) * { color: #ffffff; }
+
+/* Campos de formulario oscuros → blancos con borde gris */
+html[data-theme='blanco'] .sula-admin :is(input, select, textarea):is([class*='bg-[#0'], [class*='bg-black/'], [class*='bg-slate-9'], [class*='bg-white/[0.0']) { background-color: #ffffff; border-color: #d0d5dd; color: #101828; }
+html[data-theme='blanco'] .sula-admin :is([class*='border-slate-7'], [class*='border-slate-8']):not(.sula-hoja *) { border-color: #e4e7ec; }
+html[data-theme='blanco'] .sula-admin [class*='divide-slate-8'] > * { border-color: #eaecf0; }
+html[data-theme='blanco'] .sula-admin :is([class~='bg-[#060910]'], [class~='bg-[#07080c]'], [class~='bg-[#060910]/90']) { background-color: #f5f7fb; }
+html[data-theme='blanco'] .sula-admin :is([class*='hover:bg-slate-8']:hover, [class*='hover:bg-slate-9']:hover) { background-color: rgb(16 24 40 / 0.05); }
+html[data-theme='blanco'] .sula-admin :is([class*='bg-slate-8'], [class*='bg-slate-9']):not(button):not(a) { background-color: #f2f4f7; }
+
+/* ══ Contenedores siempre oscuros (encabezados sobre foto, etiquetas sobre imagen): .sula-oscuro ══
+ * Dentro, todo vuelve a los colores originales de Tailwind (revert-layer: este archivo no tiene capa
+ * y Tailwind sí). :not(#_) solo sube la especificidad para ganar a las reglas de arriba.
+ */
+html[data-theme='blanco'] .sula-admin .sula-oscuro:not(#_), html[data-theme='blanco'] .sula-admin .sula-oscuro *:not(#_) {
+  color: revert-layer; background-color: revert-layer; border-color: revert-layer; box-shadow: revert-layer;
+}
+html[data-theme='blanco'] .sula-admin .sula-oscuro:not(#_) { color: #ffffff; }

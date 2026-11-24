@@ -22,6 +22,13 @@
  *          → la fecha se pone sola (hoy) al cambiar el estado y se borra al regresar a PENDIENTE;
  *            RECIBIDO ⇔ almacen = true; PARCIALMENTE RECIBIDO exige 0 < cantidad < necesaria.
  *            cantidad_recibida sola → el estado se ajusta (estadoAlmacenPorCantidad).
+ *          Toda llegada (RECIBIDO, PARCIAL, cantidad que sube o "+ llegada") exige recibido_por (un nombre
+ *          activo de almacen_receptores); la fecha y hora (fecha_hora_recepcion) la pone el servidor y cada
+ *          entrega queda en el historial bom_recepciones. Al regresar a PENDIENTE se limpian recibido,
+ *          quién y fecha y hora del renglón (el historial no se borra).
+ *   PATCH  { explosion_id, linea_id, observacion?, observacion_nota? }   (OBSERVACIONES: admin, madera,
+ *          compras, almacén) → DETENIDO POR CALIDAD avisa a compras y finanzas.
+ *   PATCH  { explosion_id, linea_id, fecha_planta? | fecha_hora_recepcion? }  → corrección, solo admin
  *   PATCH  { explosion_id, linea_id, sumar_llegada: 1 }  → otra entrega: se suma al total recibido
  *            (PAGADO + llegó incompleto → aviso "PAGADO completo pero llegaron 4 de 5…")
  *            Avisos (src/lib/notificar-erp.ts): pago parcial/pagado → almacén; recibido/parcial →
@@ -43,11 +50,11 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { puede, puedeVerBom, supabaseServidor, verCostos } from '@/lib/admin-api'
+import { esAdmin, puede, puedeVerBom, supabaseServidor, verCostos } from '@/lib/admin-api'
 import { obtenerUsuarioDeSesion, registrarActividad } from '@/lib/registrar-actividad'
 import { avisarRol } from '@/lib/notificar-erp'
 import {
-  esEstadoAlmacen, esEstadoPago, estadoAlmacenDe, estadoAlmacenPorCantidad, estadoPagoDe, hoyMexico, normalizarEstado, tieneFolio,
+  esEstadoAlmacen, esEstadoPago, esObservacion, estadoAlmacenDe, estadoAlmacenPorCantidad, estadoPagoDe, hoyMexico, normalizarEstado, tieneFolio,
   type EstadoAlmacen, type EstadoPago,
 } from '@/lib/explosion-revisiones'
 import { errorJson, leerExplosion, lineaEnRevision, ultimaRevision, type Supabase } from '@/lib/explosion-servidor'
@@ -184,6 +191,9 @@ export async function POST(request: NextRequest) {
     orden: r.registro,
     actualizadas: r.actualizadas,
     no_encontradas: r.no_encontradas,
+    // FECHA de compras que se puso (la de la OC; la de hoy si el PDF no traía)
+    fecha: r.fecha,
+    sin_fecha: r.sin_fecha,
     ...(detectar ? { explosion_id: explosionId, avisos } : {}),
   })
 }
@@ -267,8 +277,33 @@ export async function PATCH(request: NextRequest) {
   type Campos = {
     oc?: string; comprado?: boolean; almacen?: boolean; fecha_compra?: string | null; fecha_almacen?: string | null
     estado_pago?: EstadoPago; fecha_estado_pago?: string | null; estado_almacen?: EstadoAlmacen; cantidad_recibida?: number | null
+    recibido_por?: string | null; fecha_hora_recepcion?: string | null; fecha_planta?: string
+    observacion?: string | null; observacion_nota?: string | null
   }
   const campos: Campos = {}
+  // Quién recibió físicamente el material (se valida contra almacen_receptores más abajo, solo si hay llegada)
+  const recibidoPor = typeof body.recibido_por === 'string' ? body.recibido_por.trim().slice(0, 80) : ''
+  /* ── OBSERVACIONES ── */
+  if (body.observacion !== undefined) {
+    if (body.observacion === null || body.observacion === '') campos.observacion = null
+    else if (esObservacion(body.observacion)) campos.observacion = body.observacion
+    else return errorJson('Observación no válida.', 400)
+  }
+  if (body.observacion_nota !== undefined) {
+    if (body.observacion_nota !== null && typeof body.observacion_nota !== 'string') return errorJson('Nota no válida.', 400)
+    campos.observacion_nota = String(body.observacion_nota ?? '').trim().slice(0, 500) || null
+  }
+  /* ── Correcciones de admin: fecha de planta y fecha y hora de recepción ── */
+  if (body.fecha_planta !== undefined) {
+    if (typeof body.fecha_planta !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.fecha_planta) || Number.isNaN(Date.parse(body.fecha_planta)))
+      return errorJson('Fecha de planta no válida (AAAA-MM-DD).', 400)
+    campos.fecha_planta = body.fecha_planta
+  }
+  if (body.fecha_hora_recepcion !== undefined) {
+    if (typeof body.fecha_hora_recepcion !== 'string' || Number.isNaN(Date.parse(body.fecha_hora_recepcion)))
+      return errorJson('Fecha y hora de recepción no válida.', 400)
+    campos.fecha_hora_recepcion = new Date(body.fecha_hora_recepcion).toISOString()
+  }
   if (typeof body.oc === 'string') campos.oc = body.oc.slice(0, 200)
   if (typeof body.comprado === 'boolean') campos.comprado = body.comprado
   for (const k of ['fecha_compra', 'fecha_almacen', 'fecha_estado_pago'] as const) {
@@ -318,6 +353,10 @@ export async function PATCH(request: NextRequest) {
     return errorJson('Tu perfil no puede editar pagos.', 403)
   if ((llegada !== null || ['estado_almacen', 'cantidad_recibida', 'fecha_almacen'].some(k => k in campos)) && !(await puede('almacen')))
     return errorJson('Tu perfil no puede editar el almacén.', 403)
+  if (['observacion', 'observacion_nota'].some(k => k in campos) && !(await puede('observaciones')))
+    return errorJson('Tu perfil no puede editar las observaciones.', 403)
+  if (['fecha_planta', 'fecha_hora_recepcion'].some(k => k in campos) && !(await esAdmin()))
+    return errorJson('Solo el administrador corrige la fecha de planta o la fecha y hora de recepción.', 403)
 
   const supabase = supabaseServidor()
   const revision = await ultimaRevision(supabase, explosionId)
@@ -366,12 +405,61 @@ export async function PATCH(request: NextRequest) {
   const recibidaNueva = 'cantidad_recibida' in campos ? campos.cantidad_recibida ?? null : recibidaAntes
   const cambiaRecibido = recibidaNueva !== recibidaAntes
 
+  /* ── Quién recibió: toda llegada (sube lo recibido) lo exige; corregir hacia abajo no es una llegada ── */
+  const hayLlegada = almacenNuevo !== 'PENDIENTE DE RECIBIR' && (recibidaNueva ?? 0) > (recibidaAntes ?? 0)
+  let horaRecepcion: string | null = null
+  if (hayLlegada) {
+    if (!recibidoPor) return errorJson('Elige quién recibió el material.', 400)
+    const { data: receptor, error: errRec } = await supabase.from('almacen_receptores').select('nombre').ilike('nombre', recibidoPor).eq('activo', true).maybeSingle()
+    if (errRec) return errorJson(`No se pudo validar quién recibió: ${errRec.message}`, 500)
+    if (!receptor) return errorJson(`"${recibidoPor}" no está en la lista de quién recibe en almacén. Recarga la página.`, 400)
+    horaRecepcion = new Date().toISOString()
+    campos.recibido_por = receptor.nombre
+    if (!('fecha_hora_recepcion' in campos)) campos.fecha_hora_recepcion = horaRecepcion
+  } else if (almacenNuevo === 'PENDIENTE DE RECIBIR' && almacenAntes !== 'PENDIENTE DE RECIBIR') {
+    // Regresa a pendiente: se limpia el renglón (el historial bom_recepciones se queda)
+    campos.recibido_por = null
+    campos.fecha_hora_recepcion = null
+  }
+
+  /* ── Observación: ¿queda DETENIDO POR CALIDAD ahora? ── */
+  const observacionAntes = (linea as { observacion?: string | null }).observacion ?? null
+  const quedaDetenido = 'observacion' in campos && campos.observacion === 'DETENIDO POR CALIDAD' && observacionAntes !== 'DETENIDO POR CALIDAD'
+
   const { data, error } = await supabase.from('bom_revision_lineas').update(campos).eq('id', linea.id).select()
   if (error) return errorJson(error.message, 500)
   if (!data?.length) return errorJson('No se guardó el cambio (la base de datos no lo permitió).', 500)
 
   /* ── Historial y avisos (el cambio ya quedó guardado; si el aviso falla se dice) ── */
   const avisos: string[] = []
+  if (hayLlegada && horaRecepcion) {
+    const usuario = await obtenerUsuarioDeSesion()
+    // Columnas de bom_recepciones: explosion_id, linea_id, clave, cantidad, total_despues, recibio, fecha_hora, usuario_id, usuario_nombre
+    const { error: errHist } = await supabase.from('bom_recepciones').insert({
+      explosion_id: explosionId, linea_id: linea.id, clave: linea.clave ?? '',
+      cantidad: Math.round(((recibidaNueva ?? 0) - (recibidaAntes ?? 0)) * 1000) / 1000, total_despues: recibidaNueva,
+      recibio: campos.recibido_por, fecha_hora: horaRecepcion,
+      usuario_id: /^[0-9a-f-]{36}$/i.test(usuario.id) ? usuario.id : null, usuario_nombre: usuario.nombre || null,
+    })
+    if (errHist) avisos.push(`La recepción quedó guardada, pero no se pudo anotar en el historial: ${errHist.message}`)
+  }
+  if (quedaDetenido) {
+    const usuario = await obtenerUsuarioDeSesion()
+    const pedido = await pedidoDe(supabase, explosionId)
+    const material = `${linea.clave}${linea.descripcion ? ` ${linea.descripcion}` : ''}`.trim().slice(0, 80)
+    const nota = campos.observacion_nota ?? (linea as { observacion_nota?: string | null }).observacion_nota
+    registrarActividad({
+      tipo: 'bom_observacion', usuarioId: usuario.id || undefined, usuarioNombre: usuario.nombre,
+      referenciaId: pedido.proyectoId ?? undefined, referenciaTipo: pedido.proyectoId ? 'proyecto' : undefined,
+      detalle: { pedido: pedido.codigo, clave: linea.clave, observacion: campos.observacion, nota: nota ?? null },
+    })
+    const r = await avisarRol(supabase, ['compras', 'finanzas'], {
+      tipo: 'bom_calidad', proyectoId: pedido.proyectoId, remitenteId: usuario.id || null, url: `/erp/bom/${explosionId}`,
+      // Las cuentas admin de Supabase Auth traen el correo como nombre: en el aviso va solo lo de antes de la @
+      mensaje: `${pedido.codigo} · ${material} — DETENIDO POR CALIDAD${usuario.nombre ? ` (${usuario.nombre.split('@')[0]})` : ''}${nota ? `: ${nota}` : '.'}`,
+    })
+    if (r.error) avisos.push(`La observación quedó guardada, pero no se pudo avisar a compras y finanzas: ${r.error}`)
+  }
   if (cambiaPago || cambiaAlmacen || cambiaRecibido) {
     const usuario = await obtenerUsuarioDeSesion()
     const pedido = await pedidoDe(supabase, explosionId)
@@ -395,11 +483,12 @@ export async function PATCH(request: NextRequest) {
         const unidad = linea.unidad ? ` ${linea.unidad}` : ''
         const faltan = Math.round(Math.max(0, necesaria - (recibidaNueva ?? 0)) * 1000) / 1000
         const pagado = estadoPagoDe({ estado_pago: campos.estado_pago ?? linea.estado_pago }) === 'PAGADO'
+        const por = campos.recibido_por ? ` por ${campos.recibido_por}` : ''
         const mensaje = almacenNuevo === 'RECIBIDO'
-          ? `${pedido.codigo} · ${linea.clave} — RECIBIDO${recibidaNueva && recibidaNueva > necesaria ? ` (llegaron ${recibidaNueva} de ${necesaria}${unidad})` : ''}.`
+          ? `${pedido.codigo} · ${linea.clave} — RECIBIDO${por}${recibidaNueva && recibidaNueva > necesaria ? ` (llegaron ${recibidaNueva} de ${necesaria}${unidad})` : ''}.`
           : pagado
-            ? `${pedido.codigo} · ${material.slice(0, 70)} — PAGADO completo pero llegaron ${recibidaNueva} de ${necesaria}${unidad}: faltan ${faltan}. Revisar con el proveedor.`
-            : `${pedido.codigo} · ${linea.clave} — PARCIALMENTE RECIBIDO: llegaron ${recibidaNueva} de ${necesaria}${unidad}.`
+            ? `${pedido.codigo} · ${material.slice(0, 70)} — PAGADO completo pero llegaron ${recibidaNueva} de ${necesaria}${unidad}${por}: faltan ${faltan}. Revisar con el proveedor.`
+            : `${pedido.codigo} · ${linea.clave} — PARCIALMENTE RECIBIDO${por}: llegaron ${recibidaNueva} de ${necesaria}${unidad}, faltan ${faltan}.`
         const r = await avisarRol(supabase, ['compras', 'finanzas'], { tipo: 'bom_almacen', proyectoId: pedido.proyectoId, remitenteId: usuario.id || null, url, mensaje })
         if (r.error) avisos.push(`Almacén quedó guardado, pero no se pudo avisar a compras y finanzas: ${r.error}`)
       }

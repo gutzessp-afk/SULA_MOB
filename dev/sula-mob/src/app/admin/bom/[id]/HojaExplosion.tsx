@@ -45,40 +45,29 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
-  AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Download, Eraser, FileSpreadsheet, FileText, History, Info, ListChecks, Replace, ShoppingCart,
-  Loader2, Lock, Plus, Search, Trash2, Undo2, Upload, X,
+  AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Download, Eraser, FileSpreadsheet, FileText, History, Info, ListChecks, NotebookPen, Replace, ShoppingCart,
+  Loader2, Lock, Plus, Search, SlidersHorizontal, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useRecargaAgrupada } from '@/hooks/useRecargaAgrupada';
 import {
   agruparPorUnidad, CLASIFICACIONES, colorClasificacion, colorMarca, compararRevision, costoEstimado, etiquetaRev, LEYENDA,
   hoyMexico, lineaConContenido, MONEDAS, normalizar, UNIDADES,
-  estadoPedido, resumenPedidos, type EstadoPedido,
+  estadoPedido, resumenPedidos,
+  OBSERVACIONES, OBSERVACION_CORTA, detenidoPorCalidad, diasEntre, esObservacion, fechaHoraMx, sinPedir, type Observacion,
   COLOR_ESTADO, ESTADO_CORTO, ESTADOS_ALMACEN, ESTADOS_PAGO, estadoAlmacenDe, estadoAlmacenPorCantidad, estadoPagoDe, faltanDe, fechaMx,
   pagadoIncompleto, resumenEstados, tieneFolio,
   type EstadoAlmacen, type EstadoPago,
   type CambiosLinea, type CampoEditable, type EncabezadoRev, type LineaRev, type Marca, type NombrarPor, type Revision,
 } from '@/lib/explosion-revisiones';
 
-/* ═══ Estado de compra ("YA PEDIDO") ═══ */
-
-const ESTILO_PEDIDO: Record<EstadoPedido, { txt: string; css: string }> = {
-  falta: { txt: 'Falta pedir', css: 'bg-amber-100 text-amber-800 border-amber-300' },
-  pedido: { txt: 'Pedido', css: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
-  comprado: { txt: 'Comprado', css: 'bg-emerald-600 text-white border-emerald-700' },
-  almacen: { txt: 'En almacén', css: 'bg-sky-600 text-white border-sky-700' },
-  no_se_compra: { txt: 'No se compra', css: 'bg-slate-100 text-slate-400 border-slate-200' },
-};
-
-/** Pastilla con la etapa más avanzada del material y sus folios de OC */
-function PastillaPedido({ l }: { l: LineaRev }) {
-  const e = estadoPedido(l);
-  const folios = String(l.oc ?? '').split(/[,;/]+/).map(f => f.trim()).filter(Boolean);
-  const conOc = folios.length > 0 && e !== 'falta' && e !== 'no_se_compra';
+/** FECHA DE PLANTA: dd/mm/aaaa y, debajo, cuántos días lleva ("hace 5 d"). Solo admin la corrige */
+function CeldaPlanta({ valor, editable, onCambio, className = '' }: { valor: string | null | undefined; editable: boolean; onCambio: (v: string) => void; className?: string }) {
+  const dias = valor ? diasEntre(valor) : null;
   return (
-    <span title={folios.length ? `OC ${folios.join(', ')}` : undefined}
-      className={`inline-flex items-center gap-1 max-w-full px-1.5 py-0.5 rounded-md border text-[10.5px] font-bold whitespace-nowrap overflow-hidden ${ESTILO_PEDIDO[e].css}`}>
-      <span className="truncate">{ESTILO_PEDIDO[e].txt}{conOc ? ` · OC ${folios.join(', ')}` : ''}</span>
+    <span className={`min-w-0 flex flex-col items-center ${className}`}>
+      <FechaCelda etiqueta="Fecha de planta" valor={valor} disabled={!editable} onCambio={v => { if (v) onCambio(v); }} />
+      {dias !== null && <span className="text-[10px] leading-none text-slate-500 tabular-nums">{dias <= 0 ? 'hoy' : `hace ${dias} d`}</span>}
     </span>
   );
 }
@@ -198,17 +187,30 @@ interface OrdenCompra {
   partidas: { clave: string; descripcion: string; cantidad: number; unidad: string; encontrada?: boolean }[];
 }
 
-type CambiosCompra = Partial<Pick<LineaRev, 'oc' | 'comprado' | 'fecha_compra' | 'almacen' | 'fecha_almacen' | 'estado_pago' | 'fecha_estado_pago' | 'estado_almacen' | 'cantidad_recibida'>>;
+/** Filtros de estado: los del control segmentado + los de "Más filtros" */
+type FiltroEstado = 'todos' | 'falta' | 'pend_pago' | 'por_recibir' | 'incompleto' | 'pedidos' | 'parciales' | 'pagado_incompleto' | 'detenido';
+
+type CambiosCompra = Partial<Pick<LineaRev, 'oc' | 'fecha_compra' | 'almacen' | 'fecha_almacen' | 'estado_pago' | 'fecha_estado_pago' | 'estado_almacen' | 'cantidad_recibida'
+  | 'recibido_por' | 'fecha_hora_recepcion' | 'fecha_planta' | 'observacion' | 'observacion_nota'>>;
+
+/** Una entrega del historial de almacén (/api/bom/recepciones) */
+interface Recepcion { id: string; fecha_hora: string; recibido_por: string; cantidad: number | null; total_despues: number | null; necesaria: number | null; capturado_por: string | null }
+
+type Seccion = 'materiales' | 'compras' | 'finanzas' | 'almacen' | 'observaciones';
 
 export type PerfilHoja = 'admin' | 'madera' | 'compras' | 'finanzas' | 'almacen';
 
 /** Qué edita cada perfil (copia de PERMISOS en src/lib/admin-api.ts; ahí se valida de verdad) */
-const PERMISOS_HOJA: Record<'excel' | 'oc' | 'pagos' | 'almacen', PerfilHoja[]> = {
+const PERMISOS_HOJA: Record<'excel' | 'oc' | 'pagos' | 'almacen' | 'observaciones', PerfilHoja[]> = {
   excel: ['admin', 'madera', 'compras'],
   oc: ['admin', 'madera', 'compras'],
   pagos: ['admin', 'madera', 'finanzas'],
   almacen: ['admin', 'madera', 'almacen'],
+  observaciones: ['admin', 'madera', 'compras', 'almacen'],
 };
+
+/** Último nombre elegido en "¿Quién recibió?" (se recuerda en este navegador) */
+const CLAVE_RECEPTOR = 'bom-ultimo-receptor';
 
 interface Props {
   explosionId: string;
@@ -240,12 +242,13 @@ const TARJETA = 'rounded-[20px] sm:rounded-[26px] border border-white/20 bg-whit
 
 /**
  * Columnas de la tabla (escritorio): Clave · Descripción · Unidad · Clasificación · Moneda · Costo · Cantidad · Costo est. ·
- * Estado · Se compra · COMPRAS (OC · Fecha · Check) · FINANZAS (estado · fecha) · ALMACÉN (estado · recibido · faltan · fecha) · borrar.
+ * Fecha de planta · Se compra · COMPRAS (OC · Fecha) · FINANZAS (estado · fecha) ·
+ * ALMACÉN (estado · recibido · faltan · recibió · fecha y hora) · OBSERVACIONES · borrar.
  * Clave y Descripción se quedan fijas a la izquierda al desplazar la tabla hacia las columnas de la derecha.
  */
-const COLUMNAS = 'grid grid-cols-[104px_minmax(260px,1fr)_88px_112px_104px_88px_92px_104px_128px_64px_92px_124px_54px_150px_124px_168px_150px_76px_124px_28px]';
+const COLUMNAS = 'grid grid-cols-[104px_minmax(260px,1fr)_88px_112px_104px_88px_92px_104px_112px_64px_92px_124px_150px_124px_168px_150px_76px_120px_132px_210px_28px]';
 /** Las mismas sin Costo ni Costo estimado (perfil almacén) */
-const COLUMNAS_SIN_COSTO = 'grid grid-cols-[104px_minmax(260px,1fr)_88px_112px_104px_92px_128px_64px_92px_124px_54px_150px_124px_168px_150px_76px_124px_28px]';
+const COLUMNAS_SIN_COSTO = 'grid grid-cols-[104px_minmax(260px,1fr)_88px_112px_104px_92px_112px_64px_92px_124px_150px_124px_168px_150px_76px_120px_132px_210px_28px]';
 
 const ETIQUETA_CAMPO: Record<CampoEditable, string> = {
   clave: 'clave', descripcion: 'descripción', unidad: 'unidad', clasificacion: 'clasificación',
@@ -336,6 +339,8 @@ const FONDO_HOJA = '#f8f7f3';
 
 /** Clave y Descripción fijas a la izquierda (necesitan fondo para tapar lo que pasa debajo) */
 const STICKY_CLAVE = 'sticky left-0 z-[2]';
+/** Pastilla chica del resumen de arriba */
+const PASTILLA = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-slate-300 bg-white';
 const STICKY_DESC = 'sticky left-[104px] z-[2] shadow-[6px_0_8px_-6px_rgba(0,0,0,0.25)]';
 
 const CAMPO_FECHA = 'w-full min-w-0 bg-white/70 px-1 py-1 rounded-md border border-slate-300 text-[11.5px] tabular-nums text-slate-800 focus:border-sky-600 focus:bg-white focus:outline-none disabled:bg-transparent disabled:border-transparent';
@@ -351,6 +356,7 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
   const permOc = PERMISOS_HOJA.oc.includes(perfil);
   const permPagos = PERMISOS_HOJA.pagos.includes(perfil);
   const permAlmacen = PERMISOS_HOJA.almacen.includes(perfil);
+  const permObs = PERMISOS_HOJA.observaciones.includes(perfil);
   const totalColsAntesCompras = perfil !== 'almacen' ? 10 : 8;
   const verCostos = perfil !== 'almacen';
   const esAdminHoja = perfil === 'admin';
@@ -365,7 +371,20 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
   const [busqueda, setBusqueda] = useState('');
   const [filtroClasif, setFiltroClasif] = useState<string>(filtroInicial);
   // Filtro rápido: todos · falta pedir · pedidos · pendiente de pago · por recibir · parciales (pago o almacén)
-  const [filtroPedido, setFiltroPedido] = useState<'todos' | 'falta' | 'pedidos' | 'pend_pago' | 'por_recibir' | 'parciales' | 'pagado_incompleto'>('todos');
+  const [filtroPedido, setFiltroPedido] = useState<FiltroEstado>('todos');
+  // Lo que se pliega arriba de la hoja (spec 20-nov): detalle del resumen (se recuerda), panel de OC, filtros
+  const [verDetalle, setVerDetalleState] = useState(() => { try { return localStorage.getItem('bom-ver-detalle') === '1'; } catch { return false; } });
+  const [verOc, setVerOc] = useState(false);
+  const [masFiltros, setMasFiltros] = useState(false);
+  const [filtrosMovil, setFiltrosMovil] = useState(false);
+  // Celular: qué sección de cada tarjeta se ve (todo · materiales · compras · finanzas · almacén)
+  const [seccionMovil, setSeccionMovil] = useState<'todo' | Seccion>('todo');
+  // Nombres de quién recibe en almacén (almacen_receptores) y el historial de entregas abierto
+  const [receptores, setReceptores] = useState<string[] | null>(null);
+  const [historial, setHistorial] = useState<{ linea: LineaRev; filas: Recepcion[] | null; error?: string } | null>(null);
+  // Pregunta al subir el Excel (REV repetida o borrador abierto): opciones y quién espera la respuesta
+  const [pregunta, setPregunta] = useState<{ titulo: string; texto: string; opciones: { texto: string; valor: string; principal?: boolean }[] } | null>(null);
+  const respuesta = useRef<((valor: string | null) => void) | null>(null);
   // Partidas donde se eligió PARCIALMENTE RECIBIDO y falta escribir cuánto llegó (todavía no se guardan)
   const [esperandoCantidad, setEsperandoCantidad] = useState<Set<string>>(new Set());
   const [cerradas, setCerradas] = useState<Set<string>>(new Set());
@@ -381,6 +400,10 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
   });
 
   const inputArchivo = useRef<HTMLInputElement>(null);
+  // Cuadro con scroll de la tabla y arrastre con el mouse ("agarrar para mover")
+  const cajaTabla = useRef<HTMLDivElement>(null);
+  const arrastre = useRef<{ x: number; y: number; left: number; top: number; activo: boolean; id: number } | null>(null);
+  const [agarrando, setAgarrando] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   // Cómo se va a importar el archivo que se elija: como siguiente revisión o reemplazando la última
   const modoImport = useRef<'siguiente' | 'reemplazar'>('siguiente');
@@ -397,6 +420,23 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
   const timerMotivo = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const encPendiente = useRef<Partial<EncabezadoRev>>({});
   const motivoPendiente = useRef<string | null>(null);
+
+  const setVerDetalle = (v: boolean) => {
+    setVerDetalleState(v);
+    try { localStorage.setItem('bom-ver-detalle', v ? '1' : '0'); } catch { /* sin almacenamiento: no pasa nada */ }
+  };
+
+  /** Pregunta con varias opciones (modal); resuelve con el valor elegido o null si se cancela */
+  const preguntar = (titulo: string, texto: string, opciones: { texto: string; valor: string; principal?: boolean }[]) =>
+    new Promise<string | null>(resolver => {
+      respuesta.current = resolver;
+      setPregunta({ titulo, texto, opciones });
+    });
+  const responder = (valor: string | null) => {
+    setPregunta(null);
+    respuesta.current?.(valor);
+    respuesta.current = null;
+  };
 
   const setNombrarPor = (v: NombrarPor) => {
     setNombrarPorState(v);
@@ -476,9 +516,11 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
         filtroPedido === 'todos' ? true
         : filtroPedido === 'falta' ? e === 'falta'
         : filtroPedido === 'pedidos' ? e !== 'falta' && e !== 'no_se_compra'
-        : filtroPedido === 'pend_pago' ? pago === 'PENDIENTE DE PAGO'
+        : filtroPedido === 'pend_pago' ? pago !== 'PAGADO'
         : filtroPedido === 'por_recibir' ? alm !== 'RECIBIDO'
         : filtroPedido === 'pagado_incompleto' ? pagadoIncompleto(l)
+        : filtroPedido === 'detenido' ? detenidoPorCalidad(l)
+        : filtroPedido === 'incompleto' ? pago === 'PARCIALMENTE PAGADO' || alm === 'PARCIALMENTE RECIBIDO' || pagadoIncompleto(l)
         : pago === 'PARCIALMENTE PAGADO' || alm === 'PARCIALMENTE RECIBIDO';
       // El renglón vacío (material recién agregado sin clave ni descripción) solo lo ve quien puede editar materiales
       if (!puedeEscribir && !lineaConContenido(l)) return false;
@@ -491,7 +533,8 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
   const grupos = useMemo(() => agruparPorUnidad(filtradas), [filtradas]);
   const totalCosto = useMemo(() => lineasVista.reduce((s, l) => s + costoEstimado(l), 0), [lineasVista]);
   const conContenido = useMemo(() => lineasVista.filter(lineaConContenido), [lineasVista]);
-  const compradas = conContenido.filter(l => l.comprado).length;
+  const nSinPedir = conContenido.filter(sinPedir).length;
+  const nDetenidos = conContenido.filter(detenidoPorCalidad).length;
   const enAlmacen = conContenido.filter(l => l.almacen).length;
   const conOc = conContenido.filter(l => l.oc.trim()).length;
   // Dinero de compras: lo de las OC subidas y lo estimado de lo que todavía no tiene OC
@@ -510,7 +553,7 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
   /* ── Antes de escribir: la explosión debe estar en proceso (la arranca si estaba pendiente) ── */
   const prepararEscritura = useCallback(async (): Promise<boolean> => {
     if (estado === 'completado') { onAviso('La explosión está terminada. Da clic en "Editar" (arriba) para abrir una nueva revisión.'); return false; }
-    if (bloqueado) { onAviso('Resuelve los motivos del estatus del pedido antes de capturar la explosión.'); return false; }
+    if (bloqueado) { onAviso('Resuelve las causas del Estatus de Explosión antes de capturar la explosión.'); return false; }
     return asegurarIniciada();
   }, [estado, bloqueado, onAviso, asegurarIniciada]);
 
@@ -623,6 +666,20 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
   const editaOc = puedeComprar && permOc;
   const editaAlmacen = puedeComprar && permAlmacen;
   const editaPago = puedeComprar && permPagos;
+  const editaObs = puedeComprar && permObs;
+  // Fecha de planta y fecha y hora de recepción: solo el admin las corrige
+  const corrigeFechas = puedeComprar && esAdminHoja;
+
+  /* ── Quién recibió: nombres activos (se cargan una vez, solo si este perfil captura almacén) ── */
+  useEffect(() => {
+    if (!permAlmacen) return;
+    let vivo = true;
+    void fetch('/api/almacen/receptores?activos=1', { cache: 'no-store' })
+      .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'No se pudo leer la lista de quién recibe.'); return d; })
+      .then(d => { if (vivo) setReceptores(((d.receptores ?? []) as { nombre: string }[]).map(x => x.nombre)); })
+      .catch((e: Error) => { if (vivo) { setReceptores([]); onAviso(e.message); } });
+    return () => { vivo = false; };
+  }, [permAlmacen, onAviso]);
 
   const enviarCompra = useCallback(async (lineaId: string) => {
     clearTimeout(timersCompra.current[lineaId]);
@@ -650,11 +707,6 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
     else timersCompra.current[linea.id] = setTimeout(() => void enviarCompra(linea.id), 700);
   }, [puedeComprar, enviarCompra]);
 
-  /** Palomear Compra: si no tiene fecha, propone la de hoy (se puede cambiar o borrar) */
-  const palomear = (linea: LineaRev, valor: boolean) => {
-    cambiarCompra(linea, { comprado: valor, ...(valor && !linea.fecha_compra ? { fecha_compra: hoyMexico() } : {}) }, true);
-  };
-
   /** FINANZAS: el servidor pone la fecha de hoy al cambiar (y la borra al regresar a pendiente) */
   const cambiarPago = (linea: LineaRev, estado: EstadoPago) => {
     if (estado === estadoPagoDe(linea)) return;
@@ -663,8 +715,28 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
 
   const quitarEspera = (id: string) => setEsperandoCantidad(prev => { if (!prev.has(id)) return prev; const n = new Set(prev); n.delete(id); return n; });
 
+  /**
+   * "¿Quién recibió?": menú con los nombres activos; el último elegido en este navegador va primero.
+   * null = no eligió (y entonces no se guarda la llegada).
+   */
+  const pedirReceptor = async (linea: LineaRev, detalle: string): Promise<string | null> => {
+    const nombres = receptores ?? [];
+    if (!nombres.length) { onAviso('No hay nombres en "Quién recibe en almacén". El administrador los agrega en Usuarios → Recepción almacén.'); return null; }
+    let ultimo = '';
+    try { ultimo = localStorage.getItem(CLAVE_RECEPTOR) ?? ''; } catch { /* sin almacenamiento */ }
+    const orden = [...nombres].sort((a, b) => Number(b === ultimo) - Number(a === ultimo));
+    const elegido = await preguntar('¿Quién recibió el material?', `${linea.clave || linea.descripcion.slice(0, 40)} — ${detalle}. La fecha y hora se ponen solas.`,
+      orden.map(n => ({ texto: n, valor: n, principal: n === ultimo })));
+    if (!elegido) { onAviso('Elige quién recibió el material. No se guardó la llegada.'); return null; }
+    try { localStorage.setItem(CLAVE_RECEPTOR, elegido); } catch { /* sin almacenamiento */ }
+    return elegido;
+  };
+
+  /** Lo que se ve mientras responde el servidor: quién y la hora de ahora (el servidor pone la suya) */
+  const localRecepcion = (quien: string): CambiosCompra => ({ recibido_por: quien, fecha_hora_recepcion: new Date().toISOString() });
+
   /** ALMACÉN: siempre a mano. PARCIALMENTE RECIBIDO espera la cantidad antes de guardar */
-  const cambiarAlmacen = (linea: LineaRev, estado: EstadoAlmacen) => {
+  const cambiarAlmacen = async (linea: LineaRev, estado: EstadoAlmacen) => {
     const antes = estadoAlmacenDe(linea);
     if (estado === 'PARCIALMENTE RECIBIDO') {
       const r = Number(linea.cantidad_recibida) || 0;
@@ -677,9 +749,18 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
     if (estado === antes) return;
     const fecha = estado === 'PENDIENTE DE RECIBIR' ? null : hoyMexico();
     const r = Number(linea.cantidad_recibida) || 0;
-    if (estado === 'RECIBIDO') cambiarCompra(linea, { estado_almacen: estado }, true, { almacen: true, fecha_almacen: fecha, cantidad_recibida: r >= Number(linea.cantidad) ? r : linea.cantidad });
-    else if (estado === 'PENDIENTE DE RECIBIR') cambiarCompra(linea, { estado_almacen: estado }, true, { almacen: false, fecha_almacen: null, cantidad_recibida: null });
-    else cambiarCompra(linea, { estado_almacen: estado }, true, { almacen: false, fecha_almacen: fecha });
+    if (estado === 'RECIBIDO') {
+      const total = r >= Number(linea.cantidad) ? r : linea.cantidad;
+      // Solo es llegada si sube lo recibido (de PARCIAL con todo ya recibido no hay nada nuevo)
+      let quien: string | null = null;
+      if (Number(total) > r) {
+        quien = await pedirReceptor(linea, `RECIBIDO: ${cantidadTxt(Number(total))}${linea.unidad ? ` ${linea.unidad}` : ''}`);
+        if (!quien) return;
+      }
+      cambiarCompra(linea, { estado_almacen: estado, ...(quien ? { recibido_por: quien } : {}) }, true, { almacen: true, fecha_almacen: fecha, cantidad_recibida: total, ...(quien ? localRecepcion(quien) : {}) });
+    } else if (estado === 'PENDIENTE DE RECIBIR') {
+      cambiarCompra(linea, { estado_almacen: estado }, true, { almacen: false, fecha_almacen: null, cantidad_recibida: null, recibido_por: null, fecha_hora_recepcion: null });
+    } else cambiarCompra(linea, { estado_almacen: estado }, true, { almacen: false, fecha_almacen: fecha });
   };
 
   /** Lo que se ve mientras responde el servidor al cambiar la cantidad: el estado sale de la cantidad */
@@ -692,16 +773,24 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
    * Total recibido escrito a mano: el estado se ajusta solo (0 → por recibir, menos → parcial, todo → recibido).
    * Si se acaba de elegir PARCIALMENTE RECIBIDO, tiene que ser más de 0 y menos de lo necesario.
    */
-  const guardarRecibida = (linea: LineaRev, n: number | null) => {
+  const guardarRecibida = async (linea: LineaRev, n: number | null) => {
     const necesaria = Number(linea.cantidad) || 0;
     if (n !== null && Math.abs(n * 1000 - Math.round(n * 1000)) > 1e-6) { onAviso('La cantidad recibida admite hasta 3 decimales.'); return; }
     if (esperandoCantidad.has(linea.id) && (!n || n <= 0 || (necesaria > 0 && n >= necesaria))) {
       onAviso(`Escribe cuánto llegó (más de 0 y menos de lo necesario${necesaria ? `: ${cantidadTxt(necesaria)}` : ''}). Si llegó todo, elige RECIBIDO.`);
       return;
     }
-    quitarEspera(linea.id);
     const total = n && n > 0 ? n : null;
-    cambiarCompra(linea, { cantidad_recibida: total }, true, localPorCantidad(linea, total));
+    // Subió lo recibido = llegó material: hay que decir quién lo recibió
+    let quien: string | null = null;
+    if ((total ?? 0) > (Number(linea.cantidad_recibida) || 0)) {
+      quien = await pedirReceptor(linea, `llegaron ${cantidadTxt(total ?? 0)} de ${cantidadTxt(necesaria)}${linea.unidad ? ` ${linea.unidad}` : ''}`);
+      if (!quien) return;
+    }
+    quitarEspera(linea.id);
+    const local = localPorCantidad(linea, total);
+    cambiarCompra(linea, { cantidad_recibida: total, ...(quien ? { recibido_por: quien } : {}) }, true,
+      { ...local, ...(quien ? localRecepcion(quien) : {}), ...(local.estado_almacen === 'PENDIENTE DE RECIBIR' ? { recibido_por: null, fecha_hora_recepcion: null } : {}) });
   };
 
   /** "+ llegada": otra entrega del mismo material, se suma al total */
@@ -711,16 +800,48 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
     const n = Number(texto.replace(/[^\d.]/g, ''));
     if (!Number.isFinite(n) || n <= 0) { onAviso('Escribe cuánto llegó en esta entrega (más de 0).'); return; }
     if (Math.abs(n * 1000 - Math.round(n * 1000)) > 1e-6) { onAviso('La cantidad admite hasta 3 decimales.'); return; }
-    await Promise.all(Object.keys(pendCompra.current).map(enviarCompra));
     const total = Math.round(((Number(linea.cantidad_recibida) || 0) + n) * 1000) / 1000;
-    setRevisiones(prev => prev.map(r => (r.id !== linea.revision_id ? r : { ...r, lineas: r.lineas.map(l => (l.id === linea.id ? { ...l, cantidad_recibida: total, ...localPorCantidad(linea, total) } : l)) })));
+    const quien = await pedirReceptor(linea, `+${cantidadTxt(n)} (total ${cantidadTxt(total)} de ${cantidadTxt(Number(linea.cantidad) || 0)}${linea.unidad ? ` ${linea.unidad}` : ''})`);
+    if (!quien) return;
+    await Promise.all(Object.keys(pendCompra.current).map(enviarCompra));
+    setRevisiones(prev => prev.map(r => (r.id !== linea.revision_id ? r : { ...r, lineas: r.lineas.map(l => (l.id === linea.id ? { ...l, cantidad_recibida: total, ...localPorCantidad(linea, total), ...localRecepcion(quien) } : l)) })));
     const r = await pedir('/api/bom/revisiones/compras', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ explosion_id: explosionId, linea_id: linea.id, sumar_llegada: n }),
+      body: JSON.stringify({ explosion_id: explosionId, linea_id: linea.id, sumar_llegada: n, recibido_por: quien }),
     }, 'No se pudo sumar la llegada.');
     if (r.ok && r.datos.aviso) onAviso(r.datos.aviso);
     recargar();
+  };
+
+  /** OBSERVACIONES: al elegir "Detenido por calidad" se pide una nota opcional y se guarda todo junto (un solo aviso) */
+  const cambiarObservacion = (linea: LineaRev, valor: string) => {
+    const obs = esObservacion(valor) ? valor : null;
+    if (obs === (linea.observacion ?? null)) return;
+    if (obs) {
+      const nota = prompt(`${OBSERVACION_CORTA[obs]} — nota opcional (ej. "Lámina con óxido, se regresa al proveedor"):`, linea.observacion_nota ?? '');
+      if (nota === null) return;
+      cambiarCompra(linea, { observacion: obs, observacion_nota: nota.trim() || null }, true);
+    } else cambiarCompra(linea, { observacion: null }, true);
+  };
+
+  const editarNota = (linea: LineaRev) => {
+    const nota = prompt(`Nota de ${linea.clave || 'este material'}:`, linea.observacion_nota ?? '');
+    if (nota === null) return;
+    cambiarCompra(linea, { observacion_nota: nota.trim() || null }, true);
+  };
+
+  /** Historial de entregas de un material (y corrección de la fecha y hora, solo admin) */
+  const abrirHistorial = async (linea: LineaRev) => {
+    setHistorial({ linea, filas: null });
+    try {
+      const res = await fetch(`/api/bom/recepciones?explosion_id=${encodeURIComponent(explosionId)}&linea_id=${encodeURIComponent(linea.id)}`, { cache: 'no-store' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'No se pudo leer el historial.');
+      setHistorial(h => (h?.linea.id === linea.id ? { linea, filas: d.recepciones ?? [] } : h));
+    } catch (e) {
+      setHistorial(h => (h?.linea.id === linea.id ? { linea, filas: [], error: e instanceof Error ? e.message : 'No se pudo leer el historial.' } : h));
+    }
   };
 
   /** Sube uno o varios PDF de órdenes de compra y escribe sus folios en la columna OC */
@@ -758,7 +879,11 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
         const porPagarOc = Math.max(0, totalOc - (Number(o.monto_pagado) || 0));
         const fuera = datos.no_encontradas?.length ?? 0;
         const pedidosOc = o.partidas.length - fuera;
-        lineasMsg.push(`OC ${o.folio}${o.proveedor ? ` (${o.proveedor})` : ''}: ${pedidosOc} material${pedidosOc === 1 ? ' quedó' : 'es quedaron'} como PEDIDO${fuera ? `; ${fuera} clave${fuera === 1 ? ' no está' : 's no están'} en la explosión` : ''}${totalOc ? ` · total $${dinero(totalOc)} · ${porPagarOc ? `por pagar $${dinero(porPagarOc)}` : 'pagada'}` : ''}.`);
+        // "OC 5621 (PROVEEDOR, 12/11/2026): 1 material quedó con OC y fecha · 1 clave no está en la explosión (1-03-0325)."
+        const clavesFuera = ((datos.no_encontradas ?? []) as OrdenCompra['partidas']).map(p => p.clave);
+        const datosOc = [o.proveedor, fechaMx(datos.fecha)].filter(Boolean).join(', ');
+        lineasMsg.push(`OC ${o.folio}${datosOc ? ` (${datosOc})` : ''}: ${pedidosOc} material${pedidosOc === 1 ? ' quedó' : 'es quedaron'} con OC y fecha${fuera ? ` · ${fuera} clave${fuera === 1 ? ' no está' : 's no están'} en la explosión (${clavesFuera.join(', ')})` : ''}${verCostos && totalOc ? ` · total $${dinero(totalOc)} · ${porPagarOc ? `por pagar $${dinero(porPagarOc)}` : 'pagada'}` : ''}.`);
+        if (datos.sin_fecha) avisos.push(`La OC ${o.folio} no trae fecha: se puso la de hoy.`);
         for (const p of (datos.no_encontradas ?? []) as OrdenCompra['partidas']) avisos.push(`La OC ${o.folio} trae ${p.clave} (${p.descripcion.slice(0, 50)}), que no está en la explosión.`);
       }
       if (lineasMsg.length || avisos.length) setMensaje({ texto: lineasMsg.join(' · ') || 'No se aplicó ninguna orden de compra.', avisos });
@@ -807,7 +932,7 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
   };
 
   const quitarOrden = async (o: OrdenCompra) => {
-    if (!confirm(`¿Quitar la OC ${o.folio}? Se borra su folio de la columna OC (las casillas de Compra no se tocan).`)) return;
+    if (!confirm(`¿Quitar la OC ${o.folio}? Se borra su folio de la columna OC.`)) return;
     setSubiendoOc(true);
     try {
       await pedir(`/api/bom/revisiones/compras?explosion_id=${encodeURIComponent(explosionId)}&folio=${encodeURIComponent(o.folio)}`, { method: 'DELETE' }, 'No se pudo quitar la OC.');
@@ -850,32 +975,64 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
     recargar();
   };
 
-  /* ── Importar el Excel ── */
+  /* ── Importar el Excel (actualización del ingeniero) ── */
   const importar = async (archivo: File, modo: 'siguiente' | 'reemplazar' = 'siguiente') => {
     if (!/\.xlsx$/i.test(archivo.name)) { onAviso('El archivo debe ser un Excel .xlsx.'); return; }
-    if (ultima) {
-      const destino = modo === 'reemplazar'
-        ? `sustituye a ${etiquetaRev(ultima.numero)} (se borra lo que tenía y conserva el número)`
-        : ultima.estado === 'borrador' ? `reemplaza el borrador ${etiquetaRev(ultima.numero)}` : `se guarda como ${etiquetaRev(ultima.numero + 1)}`;
-      if (!confirm(`¿Importar "${archivo.name}"? El contenido del archivo ${destino}.`)) return;
-    }
+    // Reemplazar desde el menú se confirma aquí; los demás casos (REV repetida, borrador) los pregunta el servidor
+    if (ultima && modo === 'reemplazar' && !confirm(`¿Importar "${archivo.name}"? Sustituye a ${etiquetaRev(ultima.numero)} (se borra lo que tenía y conserva el número).`)) return;
     if (!(await prepararEscritura())) return;
     setImportando(true);
     setMensaje(null);
     try {
       await guardarTodo();
-      const form = new FormData();
-      form.append('explosion_id', explosionId);
-      form.append('modo', modo);
-      form.append('archivo', archivo);
-      const r = await pedir('/api/bom/revisiones/importar', { method: 'POST', body: form }, 'No se pudo importar el Excel.');
-      if (r.ok) {
-        setMensaje({ texto: `Se importaron ${r.datos.lineas} materiales como ${etiquetaRev(r.datos.revision.numero)}.`, avisos: r.datos.avisos ?? [] });
-        setVistaId(null);
-        setEncLocal({});
+      const enviar = async (decision: string | null) => {
+        const form = new FormData();
+        form.append('explosion_id', explosionId);
+        form.append('modo', modo);
+        if (decision) form.append('decision', decision);
+        form.append('archivo', archivo);
+        try {
+          const res = await fetch('/api/bom/revisiones/importar', { method: 'POST', body: form });
+          return { res, datos: await res.json().catch(() => ({})) };
+        } catch {
+          return { res: null, datos: { error: 'No se pudo importar el Excel. Revisa tu conexión.' } };
+        }
+      };
+      let { res, datos } = await enviar(null);
+      // El servidor pregunta qué hacer: borrador abierto o una REV que ya existe
+      for (let intento = 0; res?.status === 409 && datos.confirmar && intento < 2; intento++) {
+        let decision: string | null = null;
+        if (datos.confirmar === 'borrador') {
+          const n = Number(datos.numero);
+          decision = await preguntar(`Hay cambios sin cerrar en ${etiquetaRev(n)} (borrador)`, `¿Qué hago con el borrador antes de subir "${archivo.name}"?`, [
+            { texto: `Cerrar ${etiquetaRev(n)} y subir el Excel como ${etiquetaRev(n + 1)}`, valor: 'cerrar_borrador', principal: true },
+            { texto: 'Descartar los cambios del borrador y usar el Excel', valor: 'descartar_borrador' },
+          ]);
+        } else if (datos.confirmar === 'repetida') {
+          const delArchivo = Number(datos.numero_archivo);
+          const ult = Number(datos.ultima);
+          decision = await preguntar(`Ya existe ${etiquetaRev(delArchivo)}`, `"${archivo.name}" dice ${etiquetaRev(delArchivo)}. ¿Qué hago?`, [
+            ...(datos.puede_reemplazar ? [{ texto: `Reemplazar ${etiquetaRev(ult)}`, valor: 'reemplazar' }] : []),
+            { texto: `Subirla como ${etiquetaRev(ult + 1)}`, valor: 'siguiente', principal: true },
+          ]);
+        }
+        if (!decision) { setMensaje({ texto: `No se subió "${archivo.name}".`, avisos: [] }); return; }
+        ({ res, datos } = await enviar(decision));
       }
-      await cargar();
+      if (!res?.ok) { onAviso(datos.error || 'No se pudo importar el Excel.'); return; }
+      const rev = etiquetaRev(datos.revision.numero);
+      const rs = datos.resumen as { nuevos: number; cambiaron: number; quitados: number } | undefined;
+      const conAnterior = rs && rs.nuevos !== datos.lineas;
+      setMensaje({
+        texto: conAnterior
+          ? `${rev} cargada: ${rs.nuevos} material${rs.nuevos === 1 ? '' : 'es'} nuevo${rs.nuevos === 1 ? '' : 's'}, ${rs.cambiaron} cambiaron, ${rs.quitados} quitado${rs.quitados === 1 ? '' : 's'}. Se conservaron OC, pagos y almacén.`
+          : `Se importaron ${datos.lineas} materiales como ${rev}.`,
+        avisos: datos.avisos ?? [],
+      });
+      setVistaId(null);
+      setEncLocal({});
     } finally {
+      await cargar();
       setImportando(false);
     }
   };
@@ -1001,7 +1158,7 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
       const excel = archivos.find(f => /\.xlsx$/i.test(f.name));
       if (excel) {
         if (puedeImportar) void importar(excel);
-        else onAviso(soloCompras ? 'Aquí solo se suben órdenes de compra (PDF). El Excel de la explosión se sube en "Subir archivos".' : !permExcel ? 'Tu perfil no sube el Excel de la explosión.' : estado === 'completado' ? 'La explosión está terminada: da clic en "Editar" para subir otro Excel.' : 'Resuelve el estatus del pedido antes de subir el Excel.');
+        else onAviso(soloCompras ? 'Aquí solo se suben órdenes de compra (PDF). El Excel de la explosión se sube en "Subir archivos".' : !permExcel ? 'Tu perfil no sube el Excel de la explosión.' : estado === 'completado' ? 'La explosión está terminada: da clic en "Editar" para subir otro Excel.' : 'Resuelve el Estatus de Explosión antes de subir el Excel.');
       } else if (pdfs.length) {
         if (permOc) void subirOrdenes(pdfs);
         else onAviso('Tu perfil no sube órdenes de compra.');
@@ -1054,7 +1211,7 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
         ) : bloqueado ? (
           <div className="flex flex-col items-center text-center gap-3 py-10 px-4 rounded-2xl border-2 border-dashed border-red-400/25 bg-red-500/[0.04]">
             <Lock className="w-9 h-9 text-red-300/80" />
-            <p className="text-sm text-red-200/90 font-semibold">Resuelve el estatus del pedido para empezar la explosión.</p>
+            <p className="text-sm text-red-200/90 font-semibold">Resuelve el Estatus de Explosión para empezar la explosión.</p>
             <p className="text-xs text-white/40">Cuando no queden motivos pendientes podrás arrastrar aquí el Excel.</p>
           </div>
         ) : estado === 'completado' ? (
@@ -1085,6 +1242,102 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
     );
   }
 
+  /* ── Moverse en la tabla: arrastrar con el mouse en una parte vacía (no en campos ni botones) ── */
+  const empezarArrastre = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Solo mouse, botón izquierdo y sin doble clic (para no estorbar al seleccionar texto)
+    if (e.pointerType !== 'mouse' || e.button !== 0 || e.detail > 1) return;
+    if ((e.target as HTMLElement).closest('input, select, textarea, button, a, label, [role="checkbox"], [contenteditable="true"]')) return;
+    const caja = cajaTabla.current;
+    if (!caja) return;
+    arrastre.current = { x: e.clientX, y: e.clientY, left: caja.scrollLeft, top: caja.scrollTop, activo: false, id: e.pointerId };
+  };
+  const moverArrastre = (e: React.PointerEvent<HTMLDivElement>) => {
+    const a = arrastre.current;
+    const caja = cajaTabla.current;
+    if (!a || !caja) return;
+    const dx = e.clientX - a.x;
+    const dy = e.clientY - a.y;
+    if (!a.activo) {
+      if (Math.abs(dx) + Math.abs(dy) < 6) return;
+      a.activo = true;
+      setAgarrando(true);
+      try { caja.setPointerCapture(a.id); } catch { /* el puntero ya se soltó */ }
+      window.getSelection()?.removeAllRanges();
+    }
+    caja.scrollLeft = a.left - dx;
+    caja.scrollTop = a.top - dy;
+  };
+  const terminarArrastre = () => {
+    arrastre.current = null;
+    setAgarrando(false);
+  };
+
+  /** Brinca a un grupo de columnas (las fijas Clave + Descripción miden 364 px) */
+  const irASeccion = (sec: Seccion) => {
+    const caja = cajaTabla.current;
+    if (!caja) return;
+    const el = sec === 'materiales' ? null : caja.querySelector<HTMLElement>(`[data-seccion="${sec}"]`);
+    caja.scrollTo({ left: el ? Math.max(0, el.offsetLeft - 372) : 0, behavior: 'smooth' });
+  };
+
+  /* ── Filtros: control segmentado + "Más filtros" + clasificación en un menú ── */
+  const hayFiltros = !!busqueda.trim() || filtroClasif !== 'todas' || filtroPedido !== 'todos';
+  const quitarFiltros = () => { setBusqueda(''); setFiltroClasif('todas'); setFiltroPedido('todos'); setMasFiltros(false); };
+  const nParciales = conContenido.filter(l => estadoPagoDe(l) === 'PARCIALMENTE PAGADO' || estadoAlmacenDe(l) === 'PARCIALMENTE RECIBIDO').length;
+  const nIncompletos = conContenido.filter(l => estadoPagoDe(l) === 'PARCIALMENTE PAGADO' || estadoAlmacenDe(l) === 'PARCIALMENTE RECIBIDO' || pagadoIncompleto(l)).length;
+  const SEGMENTOS: [FiltroEstado, string, number][] = [
+    ['todos', 'Todos', conContenido.length],
+    ['falta', 'Falta pedir', pedidosResumen.faltan],
+    ['pend_pago', 'Por pagar', estadosResumen.pagoPendiente + estadosResumen.pagoParcial],
+    ['por_recibir', 'Por recibir', estadosResumen.porRecibir + estadosResumen.recibidoParcial],
+    ['incompleto', 'Incompleto', nIncompletos],
+  ];
+  const MAS_FILTROS: [FiltroEstado, string, number][] = [
+    ['pedidos', 'Pedidos (con OC)', pedidosResumen.pedidos],
+    ['parciales', 'Parciales (pago o almacén)', nParciales],
+    ['pagado_incompleto', '⚠ Pagado incompleto', estadosResumen.pagadoIncompleto],
+    ['detenido', 'Detenido por calidad', nDetenidos],
+  ];
+  /** Los controles de filtro: en la barra (escritorio) o en la hoja desde abajo (celular, vertical) */
+  const controlesFiltro = (vertical: boolean) => (
+    <>
+      <select aria-label="Clasificación" value={normalizar(filtroEfectivo) === 'todas' ? 'todas' : filtroEfectivo} onChange={e => setFiltroClasif(e.target.value)}
+        className={`px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-[12px] font-semibold text-slate-700 focus:outline-none focus:border-sky-600 ${vertical ? 'w-full max-sm:text-base' : ''}`}>
+        <option value="todas">Todas las clasificaciones</option>
+        {clasificacionesUsadas.map(c => <option key={c} value={c}>{c}</option>)}
+      </select>
+      <div className={vertical ? 'grid gap-1.5' : 'inline-flex rounded-lg border border-slate-300 bg-white p-0.5 overflow-x-auto max-w-full'} role="group" aria-label="Filtrar por estado">
+        {SEGMENTOS.map(([v, txt, n]) => (
+          <button key={v} type="button" onClick={() => setFiltroPedido(v)} aria-pressed={filtroPedido === v}
+            className={`shrink-0 px-2.5 py-1 rounded-md text-[11.5px] font-semibold whitespace-nowrap transition-all ${vertical ? 'text-left border py-2' : ''} ${filtroPedido === v ? 'bg-slate-900 text-white border-slate-900' : 'text-slate-600 hover:bg-slate-100 border-slate-200'}`}>
+            {txt} <span className="opacity-60">{n}</span>
+          </button>
+        ))}
+      </div>
+      <div className="relative">
+        <button type="button" onClick={() => setMasFiltros(v => !v)} aria-expanded={masFiltros}
+          className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11.5px] font-semibold ${MAS_FILTROS.some(([v]) => v === filtroPedido) ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-600 hover:border-slate-500'}`}>
+          Más filtros <ChevronDown className={`w-3.5 h-3.5 transition-transform ${masFiltros ? 'rotate-180' : ''}`} />
+        </button>
+        {masFiltros && (
+          <div className={`${vertical ? 'mt-1.5 grid gap-1.5' : 'absolute left-0 top-full mt-1 z-30 w-60 rounded-xl border border-slate-200 bg-white p-1 shadow-xl'}`}>
+            {MAS_FILTROS.map(([v, txt, n]) => (
+              <button key={v} type="button" onClick={() => { setFiltroPedido(f => (f === v ? 'todos' : v)); setMasFiltros(false); }} aria-pressed={filtroPedido === v}
+                className={`w-full text-left px-3 py-2 rounded-lg text-[12px] font-semibold ${filtroPedido === v ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
+                {txt} <span className="opacity-60">{n}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {hayFiltros && (
+        <button type="button" onClick={quitarFiltros} className="inline-flex items-center gap-1 px-2 py-1 rounded-full border border-red-200 bg-red-50 text-[11px] font-semibold text-red-700 hover:bg-red-100">
+          <X className="w-3 h-3" /> Quitar filtros
+        </button>
+      )}
+    </>
+  );
+
   const motivoMostrado = motivoLocal ?? vista.motivo;
   const resumen = comparacion.resumen;
   const hayCambios = resumen.nuevas + resumen.modificadas + resumen.disminuciones + resumen.eliminadas > 0;
@@ -1097,12 +1350,51 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
     return (
       <span className="min-w-0 flex flex-col gap-0.5">
         <span className="flex items-center gap-1 min-w-0">
-          <CampoRecibida valor={l.cantidad_recibida} necesaria={necesaria} resaltar={esperandoCantidad.has(l.id)} disabled={!editaAlmacen} onGuardar={n => guardarRecibida(l, n)} className={className} />
+          <CampoRecibida valor={l.cantidad_recibida} necesaria={necesaria} resaltar={esperandoCantidad.has(l.id)} disabled={!editaAlmacen} onGuardar={n => void guardarRecibida(l, n)} className={className} />
           {editaAlmacen && estadoAlmacenDe(l) !== 'PENDIENTE DE RECIBIR' && !esperandoCantidad.has(l.id) && (
             <button type="button" onClick={() => void sumarLlegada(l)} title="Llegó otra entrega: se suma al total" className="shrink-0 px-1.5 py-1 rounded-md border border-sky-300 bg-sky-50 text-sky-800 text-[10px] font-bold whitespace-nowrap hover:bg-sky-100">+ llegada</button>
           )}
         </span>
         {deMas > 0 && <span className="text-[10px] font-bold text-amber-700">+{cantidadTxt(deMas)} de más</span>}
+      </span>
+    );
+  };
+
+  /** RECIBIÓ y FECHA Y HORA de la última entrega; clic → historial de entregas */
+  const celdaRecibio = (l: LineaRev, que: 'quien' | 'hora') => {
+    const texto = que === 'quien' ? l.recibido_por || '' : fechaHoraMx(l.fecha_hora_recepcion, true);
+    if (!texto) return <span className="px-1.5 text-center text-slate-400">—</span>;
+    return (
+      <button type="button" onClick={() => void abrirHistorial(l)} title="Ver el historial de entregas"
+        className={`min-w-0 truncate px-1.5 py-1 rounded-md text-center hover:bg-sky-100 hover:text-sky-900 ${que === 'quien' ? 'font-semibold' : 'tabular-nums text-[11.5px]'}`}>
+        {texto}
+      </button>
+    );
+  };
+
+  /** OBSERVACIONES: menú + nota; "Detenido por calidad" en rojo */
+  const celdaObservacion = (l: LineaRev, celular = false) => {
+    const detenido = detenidoPorCalidad(l);
+    return (
+      <span className="min-w-0 flex flex-col gap-0.5">
+        <span className="flex items-center gap-1 min-w-0">
+          {editaObs ? (
+            <select aria-label="Observaciones" value={l.observacion ?? ''} onChange={e => cambiarObservacion(l, e.target.value)}
+              className={`w-full min-w-0 px-1 py-1 rounded-md border text-[11px] font-bold cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500 ${celular ? 'text-[13px] py-1.5' : ''} ${detenido ? 'border-red-400 bg-red-100 text-red-800' : 'border-slate-300 bg-white/70 text-slate-700'}`}>
+              <option value="">—</option>
+              {OBSERVACIONES.map(o => <option key={o} value={o}>{OBSERVACION_CORTA[o as Observacion]}</option>)}
+            </select>
+          ) : detenido ? (
+            <span className="inline-flex max-w-full px-1.5 py-0.5 rounded-md border border-red-300 bg-red-100 text-red-800 text-[10.5px] font-extrabold whitespace-nowrap overflow-hidden"><span className="truncate">Detenido por calidad</span></span>
+          ) : <span className="px-1.5 text-slate-400">—</span>}
+          {editaObs && (
+            <button type="button" onClick={() => editarNota(l)} aria-label={l.observacion_nota ? `Nota: ${l.observacion_nota}` : 'Agregar nota'} title={l.observacion_nota || 'Agregar nota'}
+              className={`shrink-0 p-1 rounded-md border ${l.observacion_nota ? 'border-sky-400 bg-sky-50 text-sky-800' : 'border-slate-300 text-slate-500 hover:text-slate-800'}`}>
+              <NotebookPen className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </span>
+        {l.observacion_nota && <span title={l.observacion_nota} className="text-[10.5px] leading-snug text-slate-600 line-clamp-1">{l.observacion_nota}</span>}
       </span>
     );
   };
@@ -1114,7 +1406,8 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
     const tip = detalleCambios(comparacion.cambios[l.id], l.origen_id ? previasPorId.get(l.origen_id) : undefined, l);
     const off = !puedeEscribir;
     return (
-      <div key={l.id} title={tip || undefined} className={`${COLS} items-center gap-1 px-2 py-1 border-b border-slate-300/70 text-[12.5px] ${est.texto}`} style={{ backgroundColor: est.fondo ?? FONDO_HOJA }}>
+      <div key={l.id} title={tip || undefined} className={`${COLS} items-center gap-1 px-2 py-1 border-b border-slate-300/70 text-[12.5px] ${est.texto}`}
+        style={{ backgroundColor: est.fondo ?? FONDO_HOJA, ...(detenidoPorCalidad(l) ? { boxShadow: 'inset 4px 0 0 #dc2626' } : {}) }}>
         {/* Clave y descripción se quedan fijas a la izquierda al desplazar la tabla hacia COMPRAS / FINANZAS / ALMACÉN */}
         <input aria-label="Clave" autoFocus={enfocar === l.id} value={l.clave} disabled={off} placeholder="Clave" onChange={e => cambiarLinea(l, { clave: e.target.value })} className={`${CAMPO_HOJA} font-mono font-semibold ${STICKY_CLAVE}`} style={{ backgroundColor: est.fondo ?? FONDO_HOJA }} />
         {off ? (
@@ -1130,23 +1423,25 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
         {verCostos && <CampoNumero etiqueta="Costo" valor={l.costo} disabled={off} onCambio={n => cambiarLinea(l, { costo: n })} />}
         <CampoNumero etiqueta="Cantidad necesaria" valor={l.cantidad} disabled={off} onCambio={n => cambiarLinea(l, { cantidad: n })} className="font-bold" />
         {verCostos && <span className="text-right tabular-nums px-1.5 font-semibold">{dinero(costoEstimado(l))}</span>}
-        <span className="px-0.5 min-w-0"><PastillaPedido l={l} /></span>
+        <CeldaPlanta valor={l.fecha_planta} editable={corrigeFechas} onCambio={v => cambiarCompra(l, { fecha_planta: v }, true)} />
         <CampoSeCompra valor={l.se_compra} disabled={off} onCambio={v => cambiarLinea(l, { se_compra: v })} />
-        {/* COMPRAS: orden de compra · fecha · check */}
+        {/* COMPRAS: orden de compra · fecha */}
         <input aria-label="Orden de compra" title={l.oc ? `OC ${l.oc}` : 'Folio de la orden de compra'} value={l.oc} disabled={!editaOc} placeholder="—" onChange={e => cambiarCompra(l, { oc: e.target.value })} className={`${CAMPO_OC} text-[11.5px]`} />
         <FechaCelda etiqueta="Fecha de compra" valor={l.fecha_compra} disabled={!editaOc} onCambio={v => cambiarCompra(l, { fecha_compra: v }, true)} />
-        <span className="flex justify-center"><input type="checkbox" checked={l.comprado} disabled={!editaOc} onChange={e => palomear(l, e.target.checked)} aria-label="Compra" title="Comprado" className="w-4 h-4 accent-emerald-600 cursor-pointer disabled:cursor-default" /></span>
         {/* FINANZAS: estado · fecha */}
         <span className="min-w-0"><SelectorEstado etiqueta="Estado de pago" valor={estadoPagoDe(l)} estados={ESTADOS_PAGO} disabled={!editaPago} onCambio={v => cambiarPago(l, v)} /></span>
         <FechaCelda etiqueta="Fecha del estado de pago" valor={l.fecha_estado_pago} disabled={!editaPago} onCambio={v => cambiarCompra(l, { fecha_estado_pago: v }, true)} />
-        {/* ALMACÉN: estado · recibido · faltan · fecha */}
+        {/* ALMACÉN: estado · recibido · faltan · recibió · fecha y hora */}
         <span className="min-w-0 flex flex-col gap-0.5">
-          <SelectorEstado etiqueta="Estado de almacén" valor={esperandoCantidad.has(l.id) ? 'PARCIALMENTE RECIBIDO' : estadoAlmacenDe(l)} estados={ESTADOS_ALMACEN} disabled={!editaAlmacen} onCambio={v => cambiarAlmacen(l, v)} />
+          <SelectorEstado etiqueta="Estado de almacén" valor={esperandoCantidad.has(l.id) ? 'PARCIALMENTE RECIBIDO' : estadoAlmacenDe(l)} estados={ESTADOS_ALMACEN} disabled={!editaAlmacen} onCambio={v => void cambiarAlmacen(l, v)} />
           {pagadoIncompleto(l) && <PastillaIncompleto l={l} />}
         </span>
         {celdaRecibido(l)}
         <span className={`text-right tabular-nums px-1.5 ${faltanDe(l) > 0 ? 'font-bold text-red-700' : 'text-slate-400'}`} title="Cantidad necesaria − recibido">{cantidadTxt(faltanDe(l))}</span>
-        <FechaCelda etiqueta="Fecha de almacén" valor={l.fecha_almacen} disabled={!editaAlmacen} onCambio={v => cambiarCompra(l, { fecha_almacen: v }, true)} />
+        {celdaRecibio(l, 'quien')}
+        {celdaRecibio(l, 'hora')}
+        {/* OBSERVACIONES */}
+        {celdaObservacion(l)}
         {puedeEscribir ? (
           <button type="button" onClick={() => void eliminarLinea(l)} aria-label="Quitar material" className="flex justify-center opacity-40 hover:opacity-100 hover:text-red-600"><Trash2 className="w-3.5 h-3.5" /></button>
         ) : <span />}
@@ -1161,39 +1456,42 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
     const tip = detalleCambios(comparacion.cambios[l.id], l.origen_id ? previasPorId.get(l.origen_id) : undefined, l);
     const off = !puedeEscribir;
     const campoChico = 'flex flex-col gap-0.5 text-[10px] font-bold uppercase tracking-wide opacity-60';
+    // Pestañas del celular: solo la sección elegida (clave y descripción siempre)
+    const oculta = (sec: Seccion) => (seccionMovil === 'todo' || seccionMovil === sec ? '' : 'hidden');
+    const detenido = detenidoPorCalidad(l);
     return (
-      <div key={l.id} className={`rounded-xl border border-slate-300 p-2.5 space-y-2 ${est.texto}`} style={{ backgroundColor: est.fondo ?? '#ffffff' }}>
+      <div key={l.id} className={`rounded-xl border p-2.5 space-y-2 ${detenido ? 'border-red-400 border-l-4 border-l-red-600' : 'border-slate-300'} ${est.texto}`} style={{ backgroundColor: est.fondo ?? '#ffffff' }}>
         <div className="flex items-center gap-2">
           <input aria-label="Clave" autoFocus={enfocar === l.id} value={l.clave} disabled={off} placeholder="Clave" onChange={e => cambiarLinea(l, { clave: e.target.value })} className={`${CAMPO_HOJA} font-mono font-bold text-sm flex-1`} />
           <div className="w-32 shrink-0"><CampoClasificacion valor={l.clasificacion} disabled={off} onCambio={v => cambiarLinea(l, { clasificacion: v })} /></div>
         </div>
         <textarea aria-label="Descripción" value={l.descripcion} disabled={off} rows={2} placeholder="Descripción del material" onChange={e => cambiarLinea(l, { descripcion: e.target.value })} className={`${CAMPO_HOJA} text-[13px] resize-none leading-snug`} />
-        <div className="grid grid-cols-2 gap-2">
+        <div className={`grid grid-cols-2 gap-2 ${oculta('materiales')}`}>
           <label className={campoChico}>Cantidad<span className="normal-case text-sm font-bold opacity-100"><CampoNumero etiqueta="Cantidad necesaria" valor={l.cantidad} disabled={off} onCambio={n => cambiarLinea(l, { cantidad: n })} className="text-left!" /></span></label>
           <label className={campoChico}>Unidad<span className="normal-case text-sm font-normal"><CampoLista etiqueta="Unidad" valor={l.unidad} opciones={UNIDADES} disabled={off} onCambio={v => cambiarLinea(l, { unidad: v })} /></span></label>
           {verCostos && <label className={campoChico}>Costo<span className="normal-case text-sm font-normal"><CampoNumero etiqueta="Costo" valor={l.costo} disabled={off} onCambio={n => cambiarLinea(l, { costo: n })} className="text-left!" /></span></label>}
           <label className={campoChico}>Moneda<span className="normal-case text-sm font-normal"><CampoLista etiqueta="Moneda" valor={l.moneda} opciones={MONEDAS} disabled={off} onCambio={v => cambiarLinea(l, { moneda: v })} /></span></label>
         </div>
         {tip && <p className="text-[11px] font-semibold opacity-80">{tip}</p>}
-        <div className="flex items-center justify-between gap-2">
-          <PastillaPedido l={l} />
+        <div className={`flex items-center justify-between gap-2 ${oculta('materiales')}`}>
+          <span className="flex items-center gap-1.5 text-[11px] font-bold">Planta <CeldaPlanta valor={l.fecha_planta} editable={corrigeFechas} onCambio={v => cambiarCompra(l, { fecha_planta: v }, true)} className="w-[110px]" /></span>
           <label className="flex items-center gap-1.5 text-[11px] font-bold">Se compra<span className="w-16"><CampoSeCompra valor={l.se_compra} disabled={off} onCambio={v => cambiarLinea(l, { se_compra: v })} /></span></label>
         </div>
         <div className="flex items-center justify-between flex-wrap gap-2 pt-1 border-t border-black/10 text-[12px]">
-          {verCostos && <span>Costo est. <b className="tabular-nums">${dinero(costoEstimado(l))}</b></span>}
+          {verCostos && <span className={oculta('materiales')}>Costo est. <b className="tabular-nums">${dinero(costoEstimado(l))}</b></span>}
           <span className="order-last w-full space-y-2 pt-1">
             {/* COMPRAS */}
-            <span className="block rounded-lg border-l-4 border-emerald-600 bg-white/60 p-2 space-y-1.5">
+            <span className={`block rounded-lg border-l-4 border-emerald-600 bg-white/60 p-2 space-y-1.5 ${oculta('compras')}`}>
               <span className="block text-[10px] font-extrabold uppercase tracking-wide text-emerald-800">Compras</span>
               <span className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5">
                 <span className="font-bold">OC</span>
                 <input aria-label="Orden de compra" value={l.oc} disabled={!editaOc} placeholder="—" onChange={e => cambiarCompra(l, { oc: e.target.value })} className={`${CAMPO_OC} text-[13px]`} />
-                <label className="flex items-center gap-1.5 font-bold"><input type="checkbox" checked={l.comprado} disabled={!editaOc} onChange={e => palomear(l, e.target.checked)} aria-label="Compra" className="w-5 h-5 accent-emerald-600" />Check</label>
+                <span className="font-bold">Fecha</span>
                 <FechaCelda etiqueta="Fecha de compra" valor={l.fecha_compra} disabled={!editaOc} onCambio={v => cambiarCompra(l, { fecha_compra: v }, true)} className="text-[13px] py-1.5 w-[140px]" />
               </span>
             </span>
             {/* FINANZAS */}
-            <span className="block rounded-lg border-l-4 border-blue-700 bg-white/60 p-2 space-y-1.5">
+            <span className={`block rounded-lg border-l-4 border-blue-700 bg-white/60 p-2 space-y-1.5 ${oculta('finanzas')}`}>
               <span className="block text-[10px] font-extrabold uppercase tracking-wide text-blue-800">Finanzas</span>
               <span className="grid grid-cols-[1fr_auto] items-center gap-2">
                 <SelectorEstado etiqueta="Estado de pago" valor={estadoPagoDe(l)} estados={ESTADOS_PAGO} disabled={!editaPago} onCambio={v => cambiarPago(l, v)} />
@@ -1201,18 +1499,23 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
               </span>
             </span>
             {/* ALMACÉN */}
-            <span className="block rounded-lg border-l-4 border-amber-600 bg-white/60 p-2 space-y-1.5">
+            <span className={`block rounded-lg border-l-4 border-amber-600 bg-white/60 p-2 space-y-1.5 ${oculta('almacen')}`}>
               <span className="block text-[10px] font-extrabold uppercase tracking-wide text-amber-800">Almacén</span>
-              <SelectorEstado etiqueta="Estado de almacén" valor={esperandoCantidad.has(l.id) ? 'PARCIALMENTE RECIBIDO' : estadoAlmacenDe(l)} estados={ESTADOS_ALMACEN} disabled={!editaAlmacen} onCambio={v => cambiarAlmacen(l, v)} />
+              <SelectorEstado etiqueta="Estado de almacén" valor={esperandoCantidad.has(l.id) ? 'PARCIALMENTE RECIBIDO' : estadoAlmacenDe(l)} estados={ESTADOS_ALMACEN} disabled={!editaAlmacen} onCambio={v => void cambiarAlmacen(l, v)} />
               {pagadoIncompleto(l) && <PastillaIncompleto l={l} />}
               <span className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5">
                 <span className="font-bold text-[11px]">Recibido</span>
                 {celdaRecibido(l, 'text-[13px] py-1.5')}
                 <span className="font-bold text-[11px]">Faltan</span>
                 <span className={`tabular-nums text-[13px] ${faltanDe(l) > 0 ? 'font-bold text-red-700' : 'text-slate-500'}`}>{cantidadTxt(faltanDe(l))}{l.unidad ? ` ${l.unidad}` : ''}</span>
-                <span className="font-bold text-[11px]">Fecha</span>
-                <FechaCelda etiqueta="Fecha de almacén" valor={l.fecha_almacen} disabled={!editaAlmacen} onCambio={v => cambiarCompra(l, { fecha_almacen: v }, true)} className="text-[13px] py-1.5 w-[140px]" />
+                <span className="font-bold text-[11px]">Recibió</span>
+                <span className="flex items-center gap-1 text-[13px]">{celdaRecibio(l, 'quien')}{l.fecha_hora_recepcion && <span className="text-slate-400">·</span>}{l.fecha_hora_recepcion && celdaRecibio(l, 'hora')}</span>
               </span>
+            </span>
+            {/* OBSERVACIONES */}
+            <span className={`block rounded-lg border-l-4 border-slate-600 bg-white/60 p-2 space-y-1.5 ${oculta('observaciones')}`}>
+              <span className="block text-[10px] font-extrabold uppercase tracking-wide text-slate-700">Observaciones</span>
+              {celdaObservacion(l, true)}
             </span>
           </span>
           {puedeEscribir && (
@@ -1238,7 +1541,7 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
       <span className="px-1.5">{l.moneda}</span>
       {verCostos && <span className="px-1.5 text-right tabular-nums">{dinero(l.costo)}</span>}
       <span className="px-1.5 text-right tabular-nums line-through">{cantidadTxt(l.cantidad)}</span>
-      <span className={`px-1.5 text-right text-[10px] font-bold uppercase ${verCostos ? 'col-span-13' : 'col-span-12'}`}>Quitado</span>
+      <span className={`px-1.5 text-right text-[10px] font-bold uppercase ${verCostos ? 'col-span-14' : 'col-span-13'}`}>Quitado</span>
     </div>
   );
 
@@ -1412,13 +1715,26 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
       )}
 
       {/* ═══ LA HOJA (formato SULA) ═══ */}
-      <div className="mx-2 sm:mx-4 mb-4 rounded-2xl bg-[#f8f7f3] text-slate-900 shadow-[0_20px_60px_-20px_rgba(0,0,0,0.7)] ring-1 ring-black/10 overflow-hidden">
+      <div className="sula-hoja mx-2 sm:mx-4 mb-4 rounded-2xl bg-[#f8f7f3] text-slate-900 shadow-[0_20px_60px_-20px_rgba(0,0,0,0.7)] ring-1 ring-black/10 overflow-hidden">
 
         {/* Encabezado del formato */}
         <div className="px-3 sm:px-6 pt-4 sm:pt-5 pb-3 border-b-2 border-slate-800/80">
           <div className="grid grid-cols-[auto_1fr] sm:grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-2">
             <div className="row-span-2 sm:row-span-1 flex flex-col items-center justify-center rounded-xl border-2 border-slate-900 px-3 py-2 min-w-[92px]">
-              <span className="text-[9px] font-bold tracking-[0.2em] text-slate-500">REVISIÓN</span>
+              <span className="text-[9px] font-bold tracking-[0.2em] text-slate-500 inline-flex items-center gap-1">
+                REVISIÓN
+                {/* Leyenda de colores de revisión: en un ⓘ (ya no ocupa renglón) */}
+                <span className="relative group/leyenda">
+                  <button type="button" aria-label="Qué significan los colores de la revisión" className="text-slate-400 hover:text-sky-700 focus:text-sky-700 focus:outline-none"><Info className="w-3 h-3" /></button>
+                  <span role="tooltip" className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1 z-40 w-56 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xl opacity-0 group-hover/leyenda:opacity-100 group-focus-within/leyenda:opacity-100 transition-opacity space-y-1.5 text-left tracking-normal">
+                    {LEYENDA.map(l => (
+                      <span key={l.marca} className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
+                        <span className="w-4 h-3 rounded-sm border border-black/15 shrink-0" style={{ backgroundColor: l.color }} />{l.texto}
+                      </span>
+                    ))}
+                  </span>
+                </span>
+              </span>
               <span className="text-2xl sm:text-3xl font-black tracking-tight leading-none whitespace-nowrap">{etiquetaRev(vista.numero)}</span>
             </div>
             <div className="min-w-0 sm:text-center">
@@ -1449,87 +1765,91 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
           </div>
         </div>
 
-        {/* Leyenda + totales */}
-        <div className="px-3 sm:px-6 py-2.5 flex items-center justify-between gap-3 flex-wrap border-b border-slate-300 bg-white/60">
-          <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-[10.5px] font-semibold text-slate-600">
-            {LEYENDA.map(l => (
-              <span key={l.marca} className="inline-flex items-center gap-1.5">
-                <span className="w-4 h-3 rounded-sm border border-black/15" style={{ backgroundColor: l.color }} />{l.texto}
-              </span>
-            ))}
+        {/* ═══ Resumen en un renglón (+ "Ver detalle") ═══ */}
+        <div className="px-3 sm:px-6 py-2 border-b border-slate-300 bg-white/60 space-y-2">
+          <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-slate-700">
+            <span className={PASTILLA}><b className="text-slate-900">{conContenido.length}</b> materiales</span>
+            <span className={PASTILLA} title="Con OC, comprados o en almacén, de los que se compran">Pedidos <b className="text-emerald-700">{pedidosResumen.pedidos}/{pedidosResumen.seCompran}</b></span>
+            <span className={PASTILLA}>Pagadas <b className="text-emerald-700">{estadosResumen.pagadas}</b></span>
+            <span className={PASTILLA}>Recibidas <b className="text-emerald-700">{estadosResumen.recibidas}</b></span>
+            <span className={`${PASTILLA} ${estadosResumen.pagadoIncompleto ? 'border-red-300 bg-red-50 text-red-800' : ''}`} title="PAGADO pero no ha llegado completo">Pagado incompleto <b>{estadosResumen.pagadoIncompleto}</b></span>
+            {nDetenidos > 0 && (
+              <button type="button" onClick={() => setFiltroPedido('detenido')} className={`${PASTILLA} border-red-300 bg-red-50 text-red-800 hover:bg-red-100`} title="Filtrar los detenidos por calidad">Detenidos por calidad <b>{nDetenidos}</b></button>
+            )}
+            <button type="button" onClick={() => setVerDetalle(!verDetalle)} aria-expanded={verDetalle}
+              className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-sky-700 hover:bg-sky-50">
+              Ver detalle <ChevronDown className={`w-3.5 h-3.5 transition-transform ${verDetalle ? 'rotate-180' : ''}`} />
+            </button>
           </div>
-          <div className="flex items-center gap-x-4 gap-y-1 flex-wrap text-[11px] text-slate-600">
-            <span><b className="text-slate-900">{conContenido.length}</b> materiales</span>
-            <span title="Materiales con folio de orden de compra">Con OC <b className="text-slate-900">{conOc}</b></span>
-            <span title="Casilla Compra palomeada">Comprados <b className="text-emerald-700">{compradas}/{conContenido.length}</b></span>
-            <span title="Casilla Almacén palomeada">En almacén <b className="text-sky-700">{enAlmacen}/{conContenido.length}</b></span>
-            {verCostos && <span>Costo estimado <b className="text-slate-900 tabular-nums">${dinero(totalCosto)}</b></span>}
-          </div>
-          {conContenido.length > 0 && (
-            <div className="w-full flex items-center gap-x-4 gap-y-1 flex-wrap text-[11.5px] text-slate-700">
-              <span><b className="text-blue-800">Finanzas:</b> Pagadas <b className="text-emerald-700">{estadosResumen.pagadas}</b> · Parciales <b className="text-amber-700">{estadosResumen.pagoParcial}</b> · Pendientes <b className="text-red-700">{estadosResumen.pagoPendiente}</b></span>
-              <span><b className="text-amber-800">Almacén:</b> Recibidas <b className="text-emerald-700">{estadosResumen.recibidas}</b> · Parciales <b className="text-amber-700">{estadosResumen.recibidoParcial}</b> · Por recibir <b className="text-red-700">{estadosResumen.porRecibir}</b>{estadosResumen.pagadoIncompleto > 0 && <> · <b className="text-red-700">⚠ Pagado incompleto {estadosResumen.pagadoIncompleto}</b></>}</span>
-            </div>
-          )}
-          {pedidosResumen.seCompran + pedidosResumen.noSeCompran > 0 && (
-            <div className="flex items-center gap-3 flex-wrap text-[12px] text-slate-700">
-              <span><b className="text-emerald-700">Pedidos {pedidosResumen.pedidos} de {pedidosResumen.seCompran}</b> · Faltan <b className="text-amber-700">{pedidosResumen.faltan}</b>{pedidosResumen.noSeCompran > 0 && <> · No se compran <b className="text-slate-500">{pedidosResumen.noSeCompran}</b></>}</span>
-              <span className="flex-1 min-w-[120px] max-w-xs h-2 rounded-full bg-slate-200 overflow-hidden" role="progressbar" aria-label="Materiales pedidos" aria-valuemin={0} aria-valuemax={pedidosResumen.seCompran} aria-valuenow={pedidosResumen.pedidos}>
-                <span className="block h-full bg-emerald-500 transition-all" style={{ width: `${pedidosResumen.seCompran ? Math.round((pedidosResumen.pedidos / pedidosResumen.seCompran) * 100) : 0}%` }} />
-              </span>
+          {verDetalle && (
+            <div className="space-y-1.5 pb-1">
+              <div className="flex items-center gap-x-4 gap-y-1 flex-wrap text-[11px] text-slate-600">
+                <span title="Materiales con folio de orden de compra">Con OC <b className="text-slate-900">{conOc}</b></span>
+                <span title="Sin orden de compra y SE COMPRA distinto de NO">Sin pedir <b className={nSinPedir ? 'text-amber-700' : 'text-slate-900'}>{nSinPedir}</b></span>
+                {nDetenidos > 0 && <span title="Observación: Detenido por calidad">Detenidos por calidad <b className="text-red-700">{nDetenidos}</b></span>}
+                <span title="Estado de almacén RECIBIDO">En almacén <b className="text-sky-700">{enAlmacen}/{conContenido.length}</b></span>
+                {verCostos && <span>Costo estimado <b className="text-slate-900 tabular-nums">${dinero(totalCosto)}</b></span>}
+              </div>
+              {conContenido.length > 0 && (
+                <div className="flex items-center gap-x-4 gap-y-1 flex-wrap text-[11.5px] text-slate-700">
+                  <span><b className="text-blue-800">Finanzas:</b> Pagadas <b className="text-emerald-700">{estadosResumen.pagadas}</b> · Parciales <b className="text-amber-700">{estadosResumen.pagoParcial}</b> · Pendientes <b className="text-red-700">{estadosResumen.pagoPendiente}</b></span>
+                  <span><b className="text-amber-800">Almacén:</b> Recibidas <b className="text-emerald-700">{estadosResumen.recibidas}</b> · Parciales <b className="text-amber-700">{estadosResumen.recibidoParcial}</b> · Por recibir <b className="text-red-700">{estadosResumen.porRecibir}</b>{estadosResumen.pagadoIncompleto > 0 && <> · <b className="text-red-700">⚠ Pagado incompleto {estadosResumen.pagadoIncompleto}</b></>}</span>
+                </div>
+              )}
+              {pedidosResumen.seCompran + pedidosResumen.noSeCompran > 0 && (
+                <div className="flex items-center gap-3 flex-wrap text-[12px] text-slate-700">
+                  <span><b className="text-emerald-700">Pedidos {pedidosResumen.pedidos} de {pedidosResumen.seCompran}</b> · Faltan <b className="text-amber-700">{pedidosResumen.faltan}</b>{pedidosResumen.noSeCompran > 0 && <> · No se compran <b className="text-slate-500">{pedidosResumen.noSeCompran}</b></>}</span>
+                  <span className="flex-1 min-w-[120px] max-w-xs h-2 rounded-full bg-slate-200 overflow-hidden" role="progressbar" aria-label="Materiales pedidos" aria-valuemin={0} aria-valuemax={pedidosResumen.seCompran} aria-valuenow={pedidosResumen.pedidos}>
+                    <span className="block h-full bg-emerald-500 transition-all" style={{ width: `${pedidosResumen.seCompran ? Math.round((pedidosResumen.pedidos / pedidosResumen.seCompran) * 100) : 0}%` }} />
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* Herramientas: buscar, filtrar por clasificación, partidas */}
-        <div className="px-3 sm:px-6 py-2.5 flex items-center gap-2 flex-wrap border-b border-slate-300">
-          <label className="relative flex-1 min-w-[180px] max-w-sm">
+        {/* ═══ Filtros en una barra (en celular: botón "Filtros" que abre una hoja desde abajo) ═══ */}
+        <div className="px-3 sm:px-6 py-2 flex items-center gap-2 flex-wrap border-b border-slate-300">
+          <label className="relative flex-1 min-w-[160px] max-w-xs">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar clave o descripción…" aria-label="Buscar material" className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-white border border-slate-300 text-[12px] focus:outline-none focus:border-sky-600" />
+            <input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar clave o descripción…" aria-label="Buscar material" className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-white border border-slate-300 text-[12px] focus:outline-none focus:border-sky-600 max-sm:text-base" />
           </label>
-          <div className="flex items-center gap-1 overflow-x-auto max-w-full">
-            {['todas', ...clasificacionesUsadas].map(c => (
-              <button key={c} type="button" onClick={() => setFiltroClasif(c)} aria-pressed={normalizar(filtroEfectivo) === normalizar(c)}
-                className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-all ${normalizar(filtroEfectivo) === normalizar(c) ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-600 hover:border-slate-500'}`}>
-                {c !== 'todas' && <span className="w-2.5 h-2.5 rounded-full border border-black/15" style={{ backgroundColor: colorClasificacion(c) }} />}
-                {c === 'todas' ? 'Todas' : c}
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-1 overflow-x-auto max-w-full" role="group" aria-label="Filtrar por estado de compra, pago o almacén">
-            {([
-              ['falta', 'Falta pedir', 'border-amber-500 bg-amber-100 text-amber-900', pedidosResumen.faltan],
-              ['pedidos', 'Pedidos', 'border-emerald-600 bg-emerald-100 text-emerald-900', pedidosResumen.pedidos],
-              ['pend_pago', 'Pendiente de pago', 'border-red-500 bg-red-100 text-red-900', estadosResumen.pagoPendiente],
-              ['por_recibir', 'Por recibir', 'border-red-500 bg-red-100 text-red-900', estadosResumen.porRecibir + estadosResumen.recibidoParcial],
-              ['parciales', 'Parciales', 'border-amber-500 bg-amber-100 text-amber-900', conContenido.filter(l => estadoPagoDe(l) === 'PARCIALMENTE PAGADO' || estadoAlmacenDe(l) === 'PARCIALMENTE RECIBIDO').length],
-              ['pagado_incompleto', '⚠ Pagado incompleto', 'border-red-600 bg-red-100 text-red-900', estadosResumen.pagadoIncompleto],
-            ] as const).map(([v, txt, activo, n]) => (
-              <button key={v} type="button" onClick={() => setFiltroPedido(f => (f === v ? 'todos' : v))} aria-pressed={filtroPedido === v}
-                className={`shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-all ${filtroPedido === v ? activo : 'border-slate-300 bg-white text-slate-600 hover:border-slate-500'}`}>
-                {txt} <span className="opacity-60">{n}</span>
-              </button>
-            ))}
-          </div>
+          <div className="hidden md:contents">{controlesFiltro(false)}</div>
+          <button type="button" onClick={() => setFiltrosMovil(true)} className="md:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-[12px] font-semibold text-slate-700">
+            <SlidersHorizontal className="w-3.5 h-3.5" /> Filtros{hayFiltros && <span className="w-2 h-2 rounded-full bg-sky-600" />}
+          </button>
           {partidas.length > 0 && (
             <button type="button" onClick={() => setVerPartidas(v => !v)} aria-expanded={verPartidas}
-              className={`ml-auto shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold ${verPartidas ? 'border-amber-500 bg-amber-100 text-amber-900' : 'border-slate-300 bg-white text-slate-600 hover:border-slate-500'}`}>
-              <ListChecks className="w-3.5 h-3.5" /> Partidas del pedido ({partidas.length})
+              className={`ml-auto shrink-0 inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-semibold ${verPartidas ? 'border-amber-500 bg-amber-100 text-amber-900' : 'border-slate-300 bg-white text-slate-600 hover:border-slate-500'}`}>
+              <ListChecks className="w-3.5 h-3.5" /> Partidas ({partidas.length})
             </button>
           )}
         </div>
 
         {/* ═══ Órdenes de compra: pagado / por pagar ═══ */}
-        {esUltima && verCostos && (
-          <div className="px-3 sm:px-6 py-3 border-b border-slate-300 bg-emerald-50/50 space-y-2.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-slate-600"><ShoppingCart className="w-3.5 h-3.5" /> Órdenes de compra</span>
-              {ordenes.length === 0 && <span className="text-[11px] text-slate-500">{permOc ? 'Arrastra aquí los PDF o súbelos con el botón.' : 'Todavía no hay órdenes de compra.'}</span>}
-              {permOc && <button type="button" disabled={subiendoOc} onClick={() => inputPdf.current?.click()} className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-600 bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-500 disabled:opacity-50">
-                {subiendoOc ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Subir OC (PDF)
-              </button>}
+        {esUltima && (
+          <div className="px-3 sm:px-6 py-2 border-b border-slate-300 bg-emerald-50/50 space-y-2.5">
+            {/* Barra de una línea; "Ver" abre el panel completo. Arrastrar PDF sobre la hoja funciona aunque esté cerrado */}
+            <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap text-[11.5px] text-slate-700">
+              <span className="inline-flex items-center gap-1.5 font-bold text-slate-800"><ShoppingCart className="w-3.5 h-3.5" /> Órdenes de compra: {ordenes.length}</span>
+              {verCostos && (<>
+                <span>Pagado <b className="text-emerald-700 tabular-nums">${dinero(pagadoOcs)}</b></span>
+                <span>Por pagar <b className={`tabular-nums ${porPagar > 0 ? 'text-red-600' : 'text-slate-500'}`}>${dinero(porPagar)}</b></span>
+                <span className="max-sm:hidden">Falta por comprar <b className="text-amber-700 tabular-nums">${dinero(faltaComprar)}</b></span>
+              </>)}
+              <span className="ml-auto flex items-center gap-1.5 flex-wrap justify-end">
+                {permOc && <button type="button" disabled={subiendoOc} onClick={() => inputPdf.current?.click()} className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-600 bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-500 disabled:opacity-50">
+                  {subiendoOc ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Subir OC (PDF)
+                </button>}
+                {verCostos && (
+                  <button type="button" onClick={() => setVerOc(v => !v)} aria-expanded={verOc} className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 hover:border-slate-500">
+                    Ver <ChevronDown className={`w-3.5 h-3.5 transition-transform ${verOc ? 'rotate-180' : ''}`} />
+                  </button>
+                )}
+              </span>
             </div>
 
+            {verCostos && verOc && (<>
             {/* Totales */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
@@ -1593,6 +1913,18 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
                 })}
               </div>
             )}
+            </>)}
+          </div>
+        )}
+
+        {/* Franja para subir la actualización del ingeniero (siguiente REV); también se puede soltar en toda la hoja */}
+        {!soloCompras && esUltima && puedeImportar && ultima && (
+          <div className="px-3 sm:px-6 py-2 border-b border-slate-300 bg-sky-50/70 flex items-center gap-2 flex-wrap text-[12px] text-sky-900">
+            <Upload className="w-4 h-4 shrink-0" />
+            <span className="flex-1 min-w-[200px]">Arrastra aquí la actualización del ingeniero <b>(siguiente: {etiquetaRev(ultima.numero + 1)})</b></span>
+            <button type="button" disabled={importando} onClick={() => elegirArchivo('siguiente')} className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-sky-600 bg-sky-600 text-white text-[11px] font-semibold hover:bg-sky-500 disabled:opacity-50">
+              {importando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSpreadsheet className="w-3.5 h-3.5" />} Elegir archivo
+            </button>
           </div>
         )}
 
@@ -1611,20 +1943,43 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
           </div>
         )}
 
-        {/* ── Tabla (tablet y escritorio) ── */}
-        <div className="hidden md:block overflow-x-auto">
-          <div className={verCostos ? 'min-w-[2330px]' : 'min-w-[2130px]'}>
+        {/* ── Atajos de sección (escritorio: brinca a las columnas · celular: pestañas de las tarjetas) ── */}
+        <div className="px-3 sm:px-6 py-1.5 flex items-center gap-1.5 flex-wrap border-b border-slate-300 bg-white/70 text-[11px]">
+          <span className="hidden md:inline text-slate-500 font-semibold mr-1">Ir a:</span>
+          {([['materiales', 'Materiales', 'border-slate-400 text-slate-700'], ['compras', 'Compras', 'border-emerald-600 text-emerald-800'], ['finanzas', 'Finanzas', 'border-blue-700 text-blue-800'], ['almacen', 'Almacén', 'border-amber-700 text-amber-800'], ['observaciones', 'Observaciones', 'border-slate-600 text-slate-800']] as const).map(([sec, txt, css]) => (
+            <span key={sec} className="contents">
+              <button type="button" onClick={() => irASeccion(sec)} className={`hidden md:inline-flex px-2.5 py-1 rounded-full border bg-white font-semibold hover:bg-slate-50 ${css}`}>{txt}</button>
+              <button type="button" onClick={() => setSeccionMovil(v => (v === sec ? 'todo' : sec))} aria-pressed={seccionMovil === sec}
+                className={`md:hidden px-2.5 py-1 rounded-full border font-semibold ${seccionMovil === sec ? 'bg-slate-900 text-white border-slate-900' : `bg-white ${css}`}`}>{txt}</button>
+            </span>
+          ))}
+          <span className="hidden lg:inline ml-auto text-slate-400">Arrastra con el mouse, usa Shift + rueda o dos dedos en el touchpad para moverte a los lados</span>
+        </div>
+
+        {/* ── Tabla (tablet y escritorio): su propio cuadro con scroll; encabezado fijo arriba y Clave/Descripción fijas a la izquierda ── */}
+        <div
+          ref={cajaTabla}
+          onPointerDown={empezarArrastre}
+          onPointerMove={moverArrastre}
+          onPointerUp={terminarArrastre}
+          onPointerCancel={terminarArrastre}
+          className={`hidden md:block overflow-auto overscroll-contain ${agarrando ? 'cursor-grabbing select-none' : 'cursor-grab'}`}
+          style={{ maxHeight: 'max(420px, calc(100dvh - 120px))' }}
+        >
+          <div className={verCostos ? 'min-w-[2600px]' : 'min-w-[2400px]'}>
+            <div className="sticky top-0 z-[5] bg-white">
             {/* Grupos como en la plantilla de SULA */}
             <div className={`${COLS} gap-1 px-2 pt-2 text-[10px] font-extrabold uppercase tracking-[0.15em] bg-white`}>
               {/* Clave + Descripción fijas (tapan las barras de grupo al desplazar) */}
               <span className={`col-span-2 self-stretch bg-white ${STICKY_CLAVE}`} />
               <span className={totalColsAntesCompras === 10 ? 'col-span-8' : 'col-span-6'} />
-              <span className="col-span-3 rounded-t-md bg-emerald-700 text-white text-center py-1">Compras</span>
-              <span className="col-span-2 rounded-t-md bg-blue-700 text-white text-center py-1">Finanzas</span>
-              <span className="col-span-4 rounded-t-md bg-amber-700 text-white text-center py-1">Almacén</span>
+              <span data-seccion="compras" className="col-span-2 rounded-t-md bg-emerald-700 text-white text-center py-1">Compras</span>
+              <span data-seccion="finanzas" className="col-span-2 rounded-t-md bg-blue-700 text-white text-center py-1">Finanzas</span>
+              <span data-seccion="almacen" className="col-span-5 rounded-t-md bg-amber-700 text-white text-center py-1">Almacén</span>
+              <span data-seccion="observaciones" className="rounded-t-md bg-slate-700 text-white text-center py-1">Observaciones</span>
               <span />
             </div>
-            <div className={`${COLS} gap-1 px-2 py-2 text-[10.5px] font-extrabold uppercase tracking-wide text-slate-700 border-b-[3px] border-double border-slate-800 bg-white sticky top-0`}>
+            <div className={`${COLS} gap-1 px-2 py-2 text-[10.5px] font-extrabold uppercase tracking-wide text-slate-700 border-b-[3px] border-double border-slate-800 bg-white`}>
               <span className={`px-1.5 bg-white ${STICKY_CLAVE}`}>Clave</span>
               <span className={`px-1.5 bg-white ${STICKY_DESC}`}>Descripción</span>
               <span className="px-1.5">Unidad</span>
@@ -1633,18 +1988,20 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
               {verCostos && <span className="px-1.5 text-right">Costo</span>}
               <span className="px-1.5 text-right">Cant. necesaria</span>
               {verCostos && <span className="px-1.5 text-right">Costo estimado</span>}
-              <span className="px-1.5" title="Pedido = tiene OC · Comprado · En almacén">Estado</span>
+              <span className="px-1.5 text-center" title="Día en que el material entró a la explosión: desde ahí corre el tiempo para pedirlo">Fecha de planta</span>
               <span className="px-1.5 text-center" title="Columna SE COMPRA O NO del Excel">Se compra</span>
               <span className="px-1.5 text-center" title="Folio de la orden de compra">Orden de compra</span>
               <span className="px-1.5 text-center">Fecha</span>
-              <span className="px-1.5 text-center" title="Comprado">Check</span>
-              <span className="px-1.5 text-center">Finanzas</span>
+              <span className="px-1.5 text-center" title="Estatus de pago">Estatus</span>
               <span className="px-1.5 text-center">Fecha</span>
-              <span className="px-1.5 text-center">Almacén</span>
+              <span className="px-1.5 text-center" title="Estatus de almacén">Estatus</span>
               <span className="px-1.5 text-center" title="Cuánto ha llegado (de la cantidad necesaria)">Recibido</span>
               <span className="px-1.5 text-center" title="Cantidad necesaria − recibido">Faltan</span>
-              <span className="px-1.5 text-center">Fecha</span>
+              <span className="px-1.5 text-center" title="Quién recibió la última entrega">Recibió</span>
+              <span className="px-1.5 text-center" title="Fecha y hora de la última entrega (clic: historial)">Fecha y hora</span>
+              <span className="px-1.5 text-center" title="Detenido por calidad y notas">Observaciones</span>
               <span />
+            </div>
             </div>
 
             {grupos.map(g => {
@@ -1724,6 +2081,89 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
           )}
         </div>
       </div>
+      {/* Hoja de filtros (celular) */}
+      {filtrosMovil && (
+        <div className="md:hidden fixed inset-0 z-[70] flex flex-col justify-end" role="dialog" aria-modal="true" aria-label="Filtros">
+          <button type="button" aria-label="Cerrar filtros" onClick={() => setFiltrosMovil(false)} className="absolute inset-0 bg-black/50" />
+          <div className="relative rounded-t-3xl bg-white text-slate-900 px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-3 max-h-[85vh] overflow-y-auto">
+            <div className="mx-auto h-1 w-10 rounded-full bg-slate-300" />
+            <div className="flex items-center justify-between"><p className="text-sm font-bold">Filtros</p>
+              <button type="button" onClick={() => setFiltrosMovil(false)} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold">Listo</button>
+            </div>
+            {controlesFiltro(true)}
+          </div>
+        </div>
+      )}
+
+      {/* Historial de entregas de un material */}
+      {historial && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="historial-titulo">
+          <button type="button" aria-label="Cerrar" onClick={() => setHistorial(null)} className="absolute inset-0 bg-black/60" />
+          <div className="relative w-full max-w-md rounded-2xl border border-slate-200 bg-white text-slate-900 p-5 space-y-3 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p id="historial-titulo" className="text-base font-bold">Entregas en almacén</p>
+                <p className="text-xs text-slate-600 truncate">{historial.linea.clave} {historial.linea.descripcion}</p>
+              </div>
+              <button type="button" onClick={() => setHistorial(null)} aria-label="Cerrar" className="p-1 rounded-full text-slate-500 hover:bg-slate-100"><X className="w-4 h-4" /></button>
+            </div>
+            {historial.filas === null ? (
+              <div className="py-6 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-sky-700" /></div>
+            ) : historial.error ? (
+              <p className="text-sm text-red-700">{historial.error}</p>
+            ) : !historial.filas.length ? (
+              <p className="text-sm text-slate-600">No hay entregas registradas con quién recibió (las de antes de este cambio no tienen historial).</p>
+            ) : (
+              <ul className="divide-y divide-slate-200 text-[13px] max-h-72 overflow-y-auto">
+                {historial.filas.map(f => (
+                  <li key={f.id} className="py-2 flex flex-wrap gap-x-2">
+                    <span className="tabular-nums font-semibold">{fechaHoraMx(f.fecha_hora, true)}</span>
+                    <span>· {f.recibido_por}</span>
+                    <span className="tabular-nums text-slate-700">· +{cantidadTxt(Number(f.cantidad) || 0)} (total {cantidadTxt(Number(f.total_despues) || 0)} de {cantidadTxt(Number(f.necesaria) || 0)})</span>
+                    {f.capturado_por && <span className="w-full text-[11px] text-slate-500">Capturó {f.capturado_por}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {corrigeFechas && historial.linea.fecha_hora_recepcion && (
+              <form className="pt-2 border-t border-slate-200 flex items-center gap-2 flex-wrap text-xs" onSubmit={e => {
+                e.preventDefault();
+                const v = String(new FormData(e.currentTarget).get('fh') ?? '');
+                if (!v) return;
+                // datetime-local viene sin zona: es hora de México (UTC−6, sin horario de verano desde 2022)
+                cambiarCompra(historial.linea, { fecha_hora_recepcion: new Date(`${v}:00-06:00`).toISOString() }, true);
+                setHistorial(null);
+              }}>
+                <label className="font-semibold text-slate-700">Corregir fecha y hora de la última entrega
+                  <input name="fh" type="datetime-local" required defaultValue={new Date(new Date(historial.linea.fecha_hora_recepcion).getTime() - 6 * 3_600_000).toISOString().slice(0, 16)}
+                    className="mt-1 block px-2 py-1 rounded-md border border-slate-300 text-slate-900" />
+                </label>
+                <button type="submit" className="self-end px-3 py-1.5 rounded-lg bg-sky-700 text-white font-semibold">Guardar</button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Pregunta al subir el Excel (REV repetida o borrador abierto) */}
+      {pregunta && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="pregunta-titulo">
+          <button type="button" aria-label="Cancelar" onClick={() => responder(null)} className="absolute inset-0 bg-black/60" />
+          <div className="relative w-full max-w-md rounded-2xl border border-white/15 bg-[#0d111a] p-5 space-y-3 shadow-2xl">
+            <p id="pregunta-titulo" className="text-base font-bold text-white">{pregunta.titulo}</p>
+            <p className="text-sm text-white/65">{pregunta.texto}</p>
+            <div className="grid gap-2 pt-1">
+              {pregunta.opciones.map(o => (
+                <button key={o.valor} type="button" onClick={() => responder(o.valor)}
+                  className={`w-full text-left px-4 py-2.5 rounded-xl text-sm font-semibold ${o.principal ? 'bg-sky-600 hover:bg-sky-500 text-white' : 'bg-white/[0.07] hover:bg-white/[0.12] text-white/85 border border-white/10'}`}>
+                  {o.texto}
+                </button>
+              ))}
+              <button type="button" onClick={() => responder(null)} className="w-full px-4 py-2 rounded-xl text-sm text-white/55 hover:text-white">Cancelar (no subir)</button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

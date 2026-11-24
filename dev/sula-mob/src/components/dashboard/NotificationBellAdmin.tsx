@@ -124,7 +124,8 @@ export function useAvisosAdmin(): AvisosAdmin {
       supabase
         .from('notificaciones')
         .select('id, tipo, mensaje, proyecto_id, created_at, proyectos ( codigo )')
-        .or('tipo.is.null,tipo.neq.retraso')
+        // Sin retrasos (van aparte) ni avisos de chat (son de cada persona; los ve en Mobi)
+        .or('tipo.is.null,and(tipo.neq.retraso,tipo.neq.chat)')
         .order('created_at', { ascending: false })
         .limit(LIMITE),
       supabase

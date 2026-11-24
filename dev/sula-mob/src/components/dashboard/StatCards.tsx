@@ -3,57 +3,93 @@
 /**
  * StatCards.tsx
  * ─────────────
- * Indicadores del dashboard: ícono de color, número que cuenta hasta su valor y título.
- *   Celular: 2 columnas y la 5ª a todo lo ancho · Tablet y laptop: 3 + 2 · xl: 5 en fila.
+ * Tarjetas limpias del dashboard: título, número grande y una línea que explica de dónde
+ * sale. Sin mini gráficas. Con valor null (la consulta falló) dice "No disponible", nunca un
+ * número inventado. Si la tarjeta tiene `onClick` es un botón (por ejemplo, filtra la tabla
+ * "Qué atender hoy") y `activa` la marca como elegida.
+ *   Celular: 2 × 2 · lg: todas en fila (4 o 3 columnas según cuántas sean).
+ * Los colores salen de las variables del tema (--d-*, src/app/tema.css).
  *
  * RUTA: src/components/dashboard/StatCards.tsx
  */
 
-import type { ComponentType } from 'react';
+import type { ReactNode } from 'react';
 import { useCountUp } from '@/hooks/useCountUp';
 
+export type TonoTarjeta = 'neutro' | 'rojo' | 'ambar' | 'verde';
+
 export interface StatCard {
-  icono: ComponentType<{ className?: string }>;
+  id: string;
   titulo: string;
-  valor: number;
+  valor: number | null;
   sufijo?: string;
-  /** Fondo del cuadro del ícono, p. ej. 'bg-sky-500/80' */
-  color: string;
-  /** Texto al pasar el mouse */
-  detalle?: string;
+  /** Línea de explicación: de dónde sale el número */
+  linea?: ReactNode;
+  /** Color de la línea (solo con significado: rojo vencido, ámbar riesgo, verde a tiempo) */
+  tono?: TonoTarjeta;
+  /** Texto en lugar del número cuando no hay datos para el indicador */
+  sinDatos?: string;
 }
 
-function Numero({ valor, sufijo = '', activo }: { valor: number; sufijo?: string; activo: boolean }) {
-  const { valor: mostrado } = useCountUp(valor, 900, activo);
-  return <>{mostrado}{sufijo}</>;
-}
+const COLOR_TONO: Record<TonoTarjeta, string> = {
+  neutro: 'text-[var(--d-texto-3)]',
+  rojo: 'text-red-500 font-semibold',
+  ambar: 'text-amber-500 font-semibold',
+  verde: 'text-emerald-500 font-semibold',
+};
 
-// Tablet (sm): 6 columnas → las 3 primeras ocupan 2 y las 2 últimas 3, para que ambas filas llenen
-const SPAN = ['sm:col-span-2', 'sm:col-span-2', 'sm:col-span-2', 'sm:col-span-3', 'col-span-2 sm:col-span-3'];
-// Con un 6º indicador (proyectos en riesgo, solo si hay planes de tiempos): 2 + 2 + 2 en celular, 3 + 3 en tablet, 6 en fila en xl
-const SPAN_SEIS = 'sm:col-span-2';
-
-export function StatCards({ cards, cargando }: { cards: StatCard[]; cargando: boolean }) {
-  const seis = cards.length === 6;
+function Numero({ valor, sufijo = '' }: { valor: number; sufijo?: string }) {
+  const entero = Number.isInteger(valor);
+  const { valor: mostrado } = useCountUp(entero ? valor : Math.round(valor * 10), 700, true);
+  // "%" va pegado y del mismo tamaño; unidades como " d" van chicas para que el número mande
   return (
-    <div className={`grid grid-cols-2 gap-2 sm:grid-cols-6 sm:gap-3 ${seis ? 'xl:grid-cols-6' : 'xl:grid-cols-5'}`}>
-      {cards.map(({ icono: Icono, titulo, valor, sufijo, color, detalle }, i) => (
-        <div
-          key={titulo}
-          title={detalle}
-          className={`${seis ? SPAN_SEIS : SPAN[i] ?? ''} xl:col-span-1 flex min-w-0 items-center gap-2.5 rounded-2xl border border-white/[0.08] bg-white/[0.04] p-3 backdrop-blur-xl sm:gap-4 sm:p-4`}
-        >
-          <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-11 sm:w-11 ${color}`}>
-            <Icono className="h-4 w-4 text-white sm:h-5 sm:w-5" />
-          </div>
-          <div className="min-w-0">
-            <p className="font-mono text-2xl font-bold leading-tight text-white tabular-nums">
-              {cargando ? <span className="inline-block h-7 w-10 animate-pulse rounded-md bg-white/[0.08] align-middle" /> : <Numero valor={valor} sufijo={sufijo} activo />}
+    <>
+      {(entero ? mostrado : mostrado / 10).toLocaleString('es-MX')}
+      {!sufijo ? null : sufijo.trim() === '%' ? sufijo : <span className="ml-1 font-sans text-xl font-semibold text-[var(--d-texto-2)]">{sufijo.trim()}</span>}
+    </>
+  );
+}
+
+export function StatCards({ cards, cargando, activa, onClick }: {
+  cards: StatCard[];
+  cargando: boolean;
+  activa?: string | null;
+  onClick?: (id: string) => void;
+}) {
+  const columnas = cards.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4';
+  return (
+    <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${columnas}`}>
+      {cards.map(c => {
+        const contenido = (
+          <>
+            <p className="text-[13px] font-semibold text-[var(--d-texto-2)]">{c.titulo}</p>
+            <p className="mt-2 font-mono text-4xl font-bold leading-none text-[var(--d-texto)] tabular-nums">
+              {cargando
+                ? <span className="inline-block h-9 w-14 animate-pulse rounded-md bg-[var(--d-suave)] align-middle" />
+                : c.valor === null
+                  ? <span className="font-sans text-base font-semibold text-[var(--d-texto-3)]">{c.sinDatos ?? 'No disponible'}</span>
+                  : <Numero valor={c.valor} sufijo={c.sufijo} />}
             </p>
-            <p className="truncate text-[10px] uppercase tracking-wide text-white/50 sm:text-[11px] sm:tracking-wider" title={titulo}>{titulo}</p>
-          </div>
-        </div>
-      ))}
+            <p className={`mt-2 text-xs leading-snug ${COLOR_TONO[c.tono ?? 'neutro']}`}>
+              {cargando ? <span className="inline-block h-3 w-28 animate-pulse rounded bg-[var(--d-suave)]" /> : c.linea}
+            </p>
+          </>
+        );
+        const base = 'tarjeta-d flex min-w-0 flex-col rounded-2xl p-4 text-left sm:p-5';
+        if (!onClick) return <div key={c.id} className={base}>{contenido}</div>;
+        const elegida = activa === c.id;
+        return (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => onClick(c.id)}
+            aria-pressed={elegida}
+            className={`${base} transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 ${elegida ? 'ring-2 ring-[var(--d-acento)]' : ''}`}
+          >
+            {contenido}
+          </button>
+        );
+      })}
     </div>
   );
 }

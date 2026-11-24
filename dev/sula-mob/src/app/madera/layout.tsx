@@ -22,6 +22,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ArrowLeftRight, LayoutGrid, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Trees, Upload, X } from 'lucide-react';
 import { logoutAction } from '@/app/(auth)/login/actions';
+import { avisarSesion, borrarMobiDe } from '@/lib/sesion-canal';
 import MobiChat from '@/components/MobiChat';
 import { sesionPanel, type SesionPanel } from './actions';
 
@@ -50,6 +51,9 @@ export default function MaderaLayout({ children }: { children: React.ReactNode }
 
   const handleLogout = async () => {
     try { localStorage.removeItem('sula_user'); } catch { /* sin almacenamiento */ }
+    // Se borra lo que Mobi guardó de este usuario y se avisa a las otras pestañas
+    borrarMobiDe(sesion?.id);
+    avisarSesion({ tipo: 'cierre' });
     await logoutAction();
     router.push('/login');
   };
@@ -135,9 +139,9 @@ export default function MaderaLayout({ children }: { children: React.ReactNode }
   );
 
   return (
-    <div className="min-h-screen bg-[#07080c] text-slate-100 font-sans selection:bg-amber-500 selection:text-white">
+    <div className="sula-admin sula-fondo min-h-screen bg-[#07080c] text-slate-100 font-sans selection:bg-amber-500 selection:text-white">
       {/* Fondo: foto del área de madera de la planta, oscurecida para que se lea todo */}
-      <div className="fixed inset-0 pointer-events-none z-0">
+      <div className="sula-foto fixed inset-0 pointer-events-none z-0">
         <Image src="/fondo-madera.jpg" alt="" fill priority quality={75} sizes="100vw" className="object-cover object-center opacity-[0.38]" />
         <div className="absolute inset-0 bg-gradient-to-b from-[#07080c]/70 via-[#07080c]/55 to-[#07080c]/90" />
       </div>
@@ -146,7 +150,7 @@ export default function MaderaLayout({ children }: { children: React.ReactNode }
 
       {/* ═══ Menú lateral (escritorio) ═══ */}
       <aside
-        className={`fixed top-0 left-0 h-full z-40 hidden lg:flex flex-col w-[260px] backdrop-blur-[50px] backdrop-saturate-[2.2] bg-[#1a1208]/40 border-r border-amber-200/[0.08] transition-transform duration-400 ease-[cubic-bezier(0.4,0,0.2,1)] ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
+        className={`sula-panel fixed top-0 left-0 h-full z-40 hidden lg:flex flex-col w-[260px] backdrop-blur-[50px] backdrop-saturate-[2.2] bg-[#1a1208]/40 border-r border-amber-200/[0.08] transition-transform duration-400 ease-[cubic-bezier(0.4,0,0.2,1)] ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
         {renderNav()}
       </aside>
@@ -182,7 +186,7 @@ export default function MaderaLayout({ children }: { children: React.ReactNode }
       />
 
       <div
-        className={`lg:hidden fixed top-0 left-0 h-full w-[260px] z-50 flex flex-col bg-[#140e07] border-r border-amber-200/[0.08] shadow-2xl shadow-black/50 transition-transform duration-400 ease-[cubic-bezier(0.4,0,0.2,1)] ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}
+        className={`sula-panel lg:hidden fixed top-0 left-0 h-full w-[260px] z-50 flex flex-col bg-[#140e07] border-r border-amber-200/[0.08] shadow-2xl shadow-black/50 transition-transform duration-400 ease-[cubic-bezier(0.4,0,0.2,1)] ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
         <button onClick={() => setMobileOpen(false)} aria-label="Cerrar menú" className="absolute top-5 right-3 p-2 rounded-lg text-slate-400 hover:text-white transition-colors z-10">
           <X className="w-5 h-5" />
@@ -199,7 +203,7 @@ export default function MaderaLayout({ children }: { children: React.ReactNode }
       </main>
 
       {/* Mobi: en madera solo explica su panel (src/app/api/mobi/route.ts) */}
-      <MobiChat />
+      <MobiChat chat="madera" usuarioPagina={sesion?.id ?? null} />
     </div>
   );
 }

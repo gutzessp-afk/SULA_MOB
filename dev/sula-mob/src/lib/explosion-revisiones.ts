@@ -61,7 +61,30 @@ export interface LineaRev {
   estado_almacen?: EstadoAlmacen
   /** Cuánto llegó (PARCIALMENTE RECIBIDO o RECIBIDO) */
   cantidad_recibida?: number | null
+  /** YYYY-MM-DD: día en que el material entró a la explosión; desde ahí corre el tiempo para pedirlo
+   *  (sql/explosion_planta_recepcion_observaciones.sql). Se pone sola al subir; solo admin la corrige */
+  fecha_planta?: string | null
+  /** ALMACÉN: quién recibió la última entrega (almacen_receptores) */
+  recibido_por?: string | null
+  /** ALMACÉN: fecha y hora (ISO) de la última entrega, la pone el servidor */
+  fecha_hora_recepcion?: string | null
+  /** OBSERVACIONES: un valor de OBSERVACIONES o null */
+  observacion?: string | null
+  /** Nota libre de la observación */
+  observacion_nota?: string | null
 }
+
+/* ═══ OBSERVACIONES por material ═══ */
+
+/** Lista de la columna OBSERVACIONES (se pueden agregar más) */
+export const OBSERVACIONES = ['DETENIDO POR CALIDAD'] as const
+export type Observacion = (typeof OBSERVACIONES)[number]
+export const esObservacion = (v: unknown): v is Observacion => (OBSERVACIONES as readonly unknown[]).includes(v)
+export const OBSERVACION_CORTA: Record<Observacion, string> = { 'DETENIDO POR CALIDAD': 'Detenido por calidad' }
+export const detenidoPorCalidad = (l: Pick<LineaRev, 'observacion'>) => l.observacion === 'DETENIDO POR CALIDAD'
+/** Texto de la columna OBSERVACIONES en Excel y PDF: "DETENIDO POR CALIDAD · nota" */
+export const textoObservacion = (l: Pick<LineaRev, 'observacion' | 'observacion_nota'>) =>
+  [l.observacion, l.observacion_nota].map(t => String(t ?? '').trim()).filter(Boolean).join(' · ')
 
 /* ═══ Estados de FINANZAS y ALMACÉN por partida ═══ */
 
@@ -189,25 +212,52 @@ export interface Revision {
   lineas: LineaRev[]
 }
 
-/** Campos de una línea que el admin puede editar (OC y Compra quedan para después) */
+/** Campos de una línea que el admin puede editar (OC, almacén, etc. van por /compras) */
 export const CAMPOS_EDITABLES = ['clave', 'descripcion', 'unidad', 'clasificacion', 'moneda', 'costo', 'cantidad'] as const
 export type CampoEditable = (typeof CAMPOS_EDITABLES)[number]
 export type CambiosLinea = Partial<Pick<LineaRev, CampoEditable | 'se_compra'>>
 
 /* ═══ Estado de compra de cada material ("YA PEDIDO") ═══ */
 
-/** Etapa más avanzada: no se compra · falta pedir · pedido (tiene OC) · comprado · en almacén */
-export type EstadoPedido = 'no_se_compra' | 'falta' | 'pedido' | 'comprado' | 'almacen'
+/**
+ * Etapa más avanzada: no se compra · falta pedir · pedido (tiene OC = comprado) · en almacén.
+ * La casilla CHECK (`comprado`) ya no cuenta: "comprado" = tiene ORDEN DE COMPRA.
+ */
+export type EstadoPedido = 'no_se_compra' | 'falta' | 'pedido' | 'almacen'
 
-export function estadoPedido(l: Pick<LineaRev, 'oc' | 'comprado' | 'almacen' | 'se_compra'>): EstadoPedido {
+export function estadoPedido(l: Pick<LineaRev, 'oc' | 'almacen' | 'se_compra'>): EstadoPedido {
   if (l.almacen) return 'almacen'
-  if (l.comprado) return 'comprado'
   if (String(l.oc ?? '').trim()) return 'pedido'
   return l.se_compra === false ? 'no_se_compra' : 'falta'
 }
 
-/** Cuántos materiales ya están pedidos (con OC, comprados o en almacén) de los que se compran */
-export function resumenPedidos(lineas: Pick<LineaRev, 'clave' | 'descripcion' | 'oc' | 'comprado' | 'almacen' | 'se_compra'>[]) {
+/** Comprado = tiene ORDEN DE COMPRA (la casilla CHECK ya no se usa) */
+export const tieneOc = (l: Pick<LineaRev, 'oc'>) => !!String(l.oc ?? '').trim()
+
+/**
+ * Material SIN PEDIR para la alerta a Finanzas: de la revisión actual, con clave o descripción, sin
+ * ORDEN DE COMPRA y que no diga SE COMPRA = NO.
+ */
+export const sinPedir = (l: Pick<LineaRev, 'clave' | 'descripcion' | 'oc' | 'se_compra'>) =>
+  lineaConContenido(l) && !tieneOc(l) && l.se_compra !== false
+
+/** Días completos de `desde` (AAAA-MM-DD) a `hasta` (default hoy en México); negativo si `desde` es futuro */
+export function diasEntre(desde: string, hasta = hoyMexico()): number {
+  return Math.round((Date.parse(`${hasta.slice(0, 10)}T12:00:00Z`) - Date.parse(`${desde.slice(0, 10)}T12:00:00Z`)) / 86_400_000)
+}
+
+/** Fecha y hora ISO → "23/11/2026 10:42 a. m." en hora de México */
+export function fechaHoraMx(iso: string | null | undefined, corta = false): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const fecha = d.toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', day: '2-digit', month: '2-digit', ...(corta ? {} : { year: 'numeric' }) })
+  const hora = d.toLocaleTimeString('es-MX', { timeZone: 'America/Mexico_City', hour: corta ? '2-digit' : 'numeric', minute: '2-digit', hour12: !corta })
+  return `${fecha} ${hora}`
+}
+
+/** Cuántos materiales ya están pedidos (con OC o en almacén) de los que se compran */
+export function resumenPedidos(lineas: Pick<LineaRev, 'clave' | 'descripcion' | 'oc' | 'almacen' | 'se_compra'>[]) {
   let pedidos = 0, faltan = 0, noSeCompran = 0
   for (const l of lineas) {
     if (!(l.clave.trim() || l.descripcion.trim())) continue

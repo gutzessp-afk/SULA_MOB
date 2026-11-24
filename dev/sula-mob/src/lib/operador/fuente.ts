@@ -1,4 +1,9 @@
 // Letra de las pantallas del operador dentro de un proyecto: moderna y formal, tipo aplicación.
-import { Plus_Jakarta_Sans } from 'next/font/google'
+// Alojada en el proyecto (no se descarga de Google Fonts): así se ve igual aunque no haya internet/proxy.
+import localFont from 'next/font/local'
 
-export const fuenteOperador = Plus_Jakarta_Sans({ subsets: ['latin'], display: 'swap' })
+export const fuenteOperador = localFont({
+  src: './PlusJakartaSans-Variable.woff2',
+  weight: '200 800',
+  display: 'swap',
+})

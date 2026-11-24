@@ -13,7 +13,7 @@
  *        src/lib/explosion-pdf.ts) con la tabla de pagos de las OC
  *
  * El archivo trae: hoja de explosión con colores de revisión + OC y Compra, hoja REPORTE
- * (tiempos, estatus del pedido, órdenes de compra, historial de revisiones) y las hojas REGISTRO y FORMATO DE CONTROL.
+ * (tiempos, Estatus de Explosión, órdenes de compra, historial de revisiones) y las hojas REGISTRO y FORMATO DE CONTROL.
  * Administradores, área de madera y perfiles ERP. Almacén (verCostos() = false) descarga sin costos:
  * en el Excel las columnas Costo y Costo Estimado van vacías y ocultas, y sin totales en $; el PDF sale
  * sin esas columnas ni el resumen de pagos.

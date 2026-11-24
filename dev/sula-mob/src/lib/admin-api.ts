@@ -8,23 +8,19 @@
  */
 
 import { createClient } from '@supabase/supabase-js'
-import { cookies } from 'next/headers'
+import { esAdmin as esAdminSesion, sesionVerificada } from '@/lib/sesion'
 
-/** Rol de la cookie de sesión ('admin', 'madera', 'operador'…) o null si no hay sesión */
+/**
+ * Rol de la sesión ('admin', 'madera', 'operador'…) o null si no hay sesión válida.
+ * La cookie va firmada y el rol se lee de la base (src/lib/sesion.ts): no se le cree a la cookie.
+ */
 export async function rolSesion(): Promise<string | null> {
-  const session = (await cookies()).get('sula_session')
-  if (!session?.value) return null
-  try {
-    const rol = JSON.parse(session.value)?.rol
-    return typeof rol === 'string' ? rol.toLowerCase() : null
-  } catch {
-    return null
-  }
+  return (await sesionVerificada())?.rol ?? null
 }
 
-/** true si la cookie de sesión es de un administrador */
+/** true si la sesión es de un administrador (rol 'admin' en la base; misma regla que el proxy) */
 export async function esAdmin(): Promise<boolean> {
-  return (await rolSesion()) === 'admin'
+  return esAdminSesion(await sesionVerificada())
 }
 
 /** Roles que ven el BOM (explosiones): lista, hoja y descargas */
@@ -41,7 +37,7 @@ export async function puedeVerBom(): Promise<boolean> {
   return (ROLES_BOM as readonly string[]).includes((await rolSesion()) ?? '')
 }
 
-export type AccionBom = 'excel' | 'oc' | 'pagos' | 'almacen'
+export type AccionBom = 'excel' | 'oc' | 'pagos' | 'almacen' | 'observaciones'
 
 /** Quién puede escribir qué en el BOM (docs/specs/SPEC-perfiles-erp.md) */
 const PERMISOS: Record<AccionBom, readonly string[]> = {
@@ -49,6 +45,7 @@ const PERMISOS: Record<AccionBom, readonly string[]> = {
   oc: ['admin', 'madera', 'compras'], // folio OC, PDF de OC, Compra + fecha
   pagos: ['admin', 'madera', 'finanzas'], // pagado, pagada, fecha de pago
   almacen: ['admin', 'madera', 'almacen'], // Almacén + fecha
+  observaciones: ['admin', 'madera', 'compras', 'almacen'], // OBSERVACIONES (Detenido por calidad) + nota
 }
 
 /** true si el rol de la sesión puede hacer esa acción del BOM */

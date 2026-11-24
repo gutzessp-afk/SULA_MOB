@@ -1,8 +1,7 @@
 /**
  * bom-motivos.ts
  * ──────────────
- * Estatus del pedido en la explosión de material (/admin/bom/[id]): los motivos por los que
- * todavía no se puede explosionar. Se guardan en bom_explosiones.checklist como
+ * Estatus de Explosión (/admin/bom/[id]): las causas por las que todavía no se puede explosionar. Se guardan en bom_explosiones.checklist como
  * { motivos: MotivoBloqueo[] } y la descripción libre en bom_explosiones.notas.
  *
  * Mientras haya un motivo sin resolver, la explosión no se puede iniciar.
@@ -11,15 +10,22 @@
  * RUTA: src/lib/bom-motivos.ts
  */
 
+/**
+ * Causas del catálogo (spec del 20-nov-2026), en este orden. Las explosiones con causas del catálogo
+ * anterior (sin_plano, sin_acabados…) NO las pierden: se guardan y se muestran como "otros motivos"
+ * con su texto original y siguen bloqueando mientras no estén resueltas (ver esDelCatalogo).
+ */
 export const MOTIVOS_PREDEFINIDOS = [
-  { id: 'sin_acabados', texto: 'No tengo acabados (colores, laminados, cantos)' },
-  { id: 'sin_plano', texto: 'Falta el plano o está incompleto' },
-  { id: 'sin_medidas', texto: 'Faltan medidas o especificaciones' },
-  { id: 'sin_info_cliente', texto: 'Falta información o confirmación del cliente' },
-  { id: 'cambios_cliente', texto: 'Hay cambios pendientes del cliente' },
-  { id: 'sin_material', texto: 'No hay material o herraje disponible' },
-  { id: 'sin_autorizacion', texto: 'Falta autorización o anticipo' },
+  { id: 'faltan_planos', texto: 'Faltan planos' },
+  { id: 'faltan_acabados', texto: 'Faltan acabados de pintura y de madera' },
+  { id: 'falta_electrico', texto: 'Falta material eléctrico' },
+  { id: 'falta_superficie', texto: 'Falta superficie sólida' },
+  { id: 'fichas_tecnicas', texto: 'Elaborando con fichas técnicas' },
+  { id: 'falta_tapizado', texto: 'Falta tapizado' },
 ] as const
+
+/** true si el id es una causa del catálogo actual (lo demás —escrito a mano o del catálogo viejo— es "otro motivo") */
+export const esDelCatalogo = (id: string) => MOTIVOS_PREDEFINIDOS.some(m => m.id === id)
 
 export interface MotivoBloqueo {
   /** id de MOTIVOS_PREDEFINIDOS, u 'otro-…' para un motivo escrito a mano */

@@ -17,6 +17,7 @@ import autoTable, { type CellDef, type RowInput } from 'jspdf-autotable'
 import type { DatosExcel } from './explosion-excel'
 import {
   agruparPorUnidad, COLOR_ESTADO, colorClasificacion, colorMarca, costoEstimado, estadoAlmacenDe, estadoPagoDe, etiquetaRev, faltanDe, LEYENDA, lineaConContenido,
+  detenidoPorCalidad, fechaHoraMx, textoObservacion,
   type EstadoAlmacen, type EstadoPago, type LineaRev, type Marca,
 } from './explosion-revisiones'
 
@@ -95,7 +96,7 @@ export function crearPdfExplosion(d: DatosPdf): ArrayBuffer {
 
   // Almacén (sinCostos): sin las columnas Costo y Costo est.
   const sinCostos = !!d.sinCostos
-  const COLS = sinCostos ? 15 : 17
+  const COLS = sinCostos ? 17 : 19
   const sinColsCosto = <T,>(fila: T[]): T[] => (sinCostos ? fila.filter((_, i) => i !== 5 && i !== 7) : fila)
   const estadoCelda = (e: EstadoPago | EstadoAlmacen): CellDef => ({
     content: CORTO_PDF[e], styles: { fillColor: rgb(COLOR_ESTADO[e].fondo), textColor: rgb(COLOR_ESTADO[e].texto), fontStyle: 'bold', halign: 'center' },
@@ -122,41 +123,54 @@ export function crearPdfExplosion(d: DatosPdf): ArrayBuffer {
         celda(dinero(Number(l.costo) || 0), { halign: 'right' }),
         celda(quitada ? '0' : cantidad(Number(l.cantidad) || 0), { halign: 'right', fontStyle: 'bold' }),
         celda(quitada ? '0.00' : dinero(costoEstimado(l)), { halign: 'right' }),
-        // COMPRAS: orden de compra · fecha · check
+        celda(fechaCorta(l.fecha_planta), { halign: 'center' }),
+        // COMPRAS: orden de compra · fecha (sin CHECK: comprado = tiene OC)
         celda(quitada ? '' : l.oc || '', { halign: 'center' }),
         celda(quitada ? '' : fechaCorta(l.fecha_compra), { halign: 'center' }),
-        celda(!quitada && l.comprado ? 'Sí' : '', { halign: 'center' }),
         // FINANZAS: estado (con su color) · fecha
         quitada ? celda('') : estadoCelda(estadoPagoDe(l)),
         celda(quitada ? '' : fechaCorta(l.fecha_estado_pago), { halign: 'center' }),
-        // ALMACÉN: estado · recibido · faltan · fecha
+        // ALMACÉN: estado · recibido · faltan · recibió · fecha y hora
         quitada ? celda('') : estadoCelda(estadoAlmacenDe(l)),
         celda(!quitada && l.cantidad_recibida != null ? cantidad(Number(l.cantidad_recibida)) : '', { halign: 'right' }),
         celda(quitada ? '' : cantidad(faltanDe(l)), { halign: 'right', ...(faltanDe(l) > 0 && !quitada ? { fontStyle: 'bold' } : {}) }),
-        celda(quitada ? '' : fechaCorta(l.fecha_almacen), { halign: 'center' }),
+        celda(quitada ? '' : l.recibido_por || '', { halign: 'center' }),
+        celda(quitada ? '' : fechaHoraMx(l.fecha_hora_recepcion, true), { halign: 'center' }),
+        // OBSERVACIONES: texto + nota (Detenido por calidad en rojo)
+        celda(quitada ? '' : textoObservacion(l), detenidoPorCalidad(l) && !quitada ? { textColor: [180, 35, 24], fontStyle: 'bold' } : {}),
       ]))
     }
     cuerpo.push(sinCostos ? [
       { content: `Totales ${g.unidad}:`, colSpan: 5, styles: { halign: 'right', fontStyle: 'bold' } },
       { content: cantidad(g.totalCantidad), styles: { halign: 'right', fontStyle: 'bold' } },
-      { content: '', colSpan: 9 },
+      { content: '', colSpan: 11 },
     ] : [
       { content: `Totales ${g.unidad}:`, colSpan: 6, styles: { halign: 'right', fontStyle: 'bold' } },
       { content: cantidad(g.totalCantidad), styles: { halign: 'right', fontStyle: 'bold' } },
       { content: dinero(g.totalCosto), styles: { halign: 'right', fontStyle: 'bold' } },
-      { content: '', colSpan: 9 },
+      { content: '', colSpan: 11 },
     ])
   }
 
   autoTable(doc, {
     startY: yDatos + 12,
     margin: { left: M, right: M, bottom: 14 },
-    head: [sinColsCosto(['Clave', 'Descripción', 'Unidad', 'Clasificación', 'Moneda', 'Costo', 'Cant. nec.', 'Costo est.', 'OC', 'F. compra', 'Check', 'Finanzas', 'F. pago', 'Almacén', 'Recibido', 'Faltan', 'F. almacén'])],
+    // Dos filas: grupos (COMPRAS / FINANZAS / ALMACÉN) y nombres; bajo cada grupo su columna se llama ESTATUS
+    head: [
+      [
+        { content: '', colSpan: sinCostos ? 7 : 9 },
+        { content: 'COMPRAS', colSpan: 2, styles: { fillColor: [4, 120, 87] } },
+        { content: 'FINANZAS', colSpan: 2, styles: { fillColor: [29, 78, 216] } },
+        { content: 'ALMACÉN', colSpan: 5, styles: { fillColor: [180, 83, 9] } },
+        { content: 'OBSERV.', styles: { fillColor: [51, 65, 85] } },
+      ],
+      sinColsCosto(['Clave', 'Descripción', 'Unidad', 'Clasificación', 'Moneda', 'Costo', 'Cant. nec.', 'Costo est.', 'F. planta', 'OC', 'F. compra', 'Estatus', 'Fecha', 'Estatus', 'Recibido', 'Faltan', 'Recibió', 'Fecha y hora', 'Observaciones']),
+    ],
     body: cuerpo.length ? cuerpo : [[{ content: 'La hoja está vacía.', colSpan: COLS, styles: { halign: 'center', textColor: GRIS } }]],
     theme: 'grid',
-    styles: { font: 'helvetica', fontSize: 6.3, cellPadding: 1.2, lineColor: LINEA, lineWidth: 0.15, textColor: NEGRO, overflow: 'linebreak', valign: 'middle' },
-    headStyles: { fillColor: NEGRO, textColor: BLANCO, fontStyle: 'bold', halign: 'center', fontSize: 6.3 },
-    columnStyles: Object.fromEntries(sinColsCosto([16, 'auto', 10, 15, 14, 13, 13, 15, 12, 13, 8, 12, 13, 14, 12, 11, 13] as (number | 'auto')[]).map((w, i) => [i, { cellWidth: w }])),
+    styles: { font: 'helvetica', fontSize: 5.7, cellPadding: 1, lineColor: LINEA, lineWidth: 0.15, textColor: NEGRO, overflow: 'linebreak', valign: 'middle' },
+    headStyles: { fillColor: NEGRO, textColor: BLANCO, fontStyle: 'bold', halign: 'center', fontSize: 5.7 },
+    columnStyles: Object.fromEntries(sinColsCosto([13, 'auto', 9, 12, 11, 11, 10, 12, 13.5, 10, 13.5, 11, 13.5, 12, 11, 9, 11, 14, 20] as (number | 'auto')[]).map((w, i) => [i, { cellWidth: w }])),
     // Encabezado de la tabla repetido en cada página
     showHead: 'everyPage',
   })

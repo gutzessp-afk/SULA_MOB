@@ -66,14 +66,18 @@ function normalizarMotivos(entrada: unknown, anteriores: MotivoBloqueo[], usuari
     const id = typeof item?.id === 'string' ? item.id.slice(0, 60) : ''
     if (!id || vistos.has(id)) continue
     const predefinido = MOTIVOS_PREDEFINIDOS.find(m => m.id === id)
-    const texto = predefinido?.texto ?? (id.startsWith('otro-') && typeof item.texto === 'string' ? item.texto.trim().slice(0, 200) : '')
-    if (!texto) continue
-    vistos.add(id)
     const previo = previos.get(id)
+    // Causa del catálogo · escrita a mano ('otro-…') · o del catálogo anterior que ya estaba guardada
+    // (se conserva con su texto original para no perderla al cambiar el catálogo)
+    const texto = predefinido?.texto
+      ?? (id.startsWith('otro-') && typeof item.texto === 'string' ? item.texto.trim().slice(0, 200) : '')
+    const textoFinal = texto || (previo ? previo.texto : '')
+    if (!textoFinal) continue
+    vistos.add(id)
     const resuelto = item.resuelto === true
     resultado.push({
       id,
-      texto,
+      texto: textoFinal,
       detalle: typeof item.detalle === 'string' ? item.detalle.slice(0, 500) : '',
       resuelto,
       reportado_en: previo?.reportado_en ?? ahora,
@@ -206,7 +210,7 @@ export async function GET(request: NextRequest) {
     if (ultimas.size > 0) {
       const { data: lins } = await supabase
         .from('bom_revision_lineas')
-        .select('revision_id, clave, descripcion, clasificacion, oc, comprado, almacen, estado_pago, fecha_estado_pago, estado_almacen')
+        .select('revision_id, clave, descripcion, clasificacion, oc, almacen, estado_pago, fecha_estado_pago, estado_almacen')
         .in('revision_id', [...ultimas.values()].map(r => r.id))
       const vacio = (): Compras => ({ total: 0, comprados: 0, almacen: 0, sin_oc: 0, pagado_incompleto: 0 })
       const hoy = hoyMexico()
@@ -218,7 +222,8 @@ export async function GET(request: NextRequest) {
         const esMadera = esClasifMadera(l.clasificacion)
         for (const t of esMadera ? [c.compras, c.madera] : [c.compras]) {
           t.total++
-          if (l.comprado) t.comprados++
+          // "Comprado" = tiene ORDEN DE COMPRA (la casilla CHECK ya no se usa)
+          if (String(l.oc ?? '').trim()) t.comprados++
           if (l.almacen) t.almacen++
           if (!String(l.oc ?? '').trim()) t.sin_oc++
           if (pagadoIncompleto(l, hoy)) t.pagado_incompleto++

@@ -6,12 +6,15 @@ import { createServerClient } from '@supabase/ssr'
 import bcrypt from 'bcryptjs'
 import { registrarActividad } from '@/lib/registrar-actividad'
 import { ROLES_ERP, supabaseServidor } from '@/lib/admin-api'
+import { COOKIE_SESION, valorSesionFirmada } from '@/lib/sesion-firma'
 
 interface RoleData {
   nombre: string
 }
 
 const SIETE_DIAS = 60 * 60 * 24 * 7
+/** Sesión firmada de admin y perfiles (src/lib/sesion-firma.ts): vence a las 12 h */
+const DOCE_HORAS = 60 * 60 * 12
 
 /** Perfiles ERP (compras, finanzas, almacén): entran a /erp con solo Dashboard y BOM */
 const esRolErp = (rol: string | undefined): rol is (typeof ROLES_ERP)[number] => (ROLES_ERP as readonly string[]).includes(rol ?? '')
@@ -40,9 +43,9 @@ export async function loginAction(prevState: unknown, formData: FormData) {
   const identifier = (formData.get('identifier') as string)?.trim()
   const password = formData.get('password') as string
   const selectedRole = (formData.get('role') as string)?.trim().toLowerCase() // 'admin' u 'operador'
-  // "Mantener sesión iniciada": marcado, la cookie dura 7 días; sin marcar no lleva duración
-  // y el navegador la borra al cerrarse
-  const duracion = formData.get('remember') !== null ? { maxAge: SIETE_DIAS } : {}
+  // La sesión firmada vence a las 12 h. "Mantener sesión iniciada": marcado, la cookie dura esas 12 h
+  // aunque se cierre el navegador; sin marcar, el navegador la borra al cerrarse
+  const duracion = formData.get('remember') !== null ? { maxAge: DOCE_HORAS } : {}
 
   if (!identifier || !password) {
     return { error: 'Por favor, ingresa tu usuario/correo y contraseña.' }
@@ -85,26 +88,27 @@ export async function loginAction(prevState: unknown, formData: FormData) {
       // Las cuentas de Supabase Auth son de administrador, SALVO el área de madera y los perfiles ERP
       // (compras, finanzas, almacén): se revisa el rol de su fila en usuarios (sql/rol_madera.sql,
       // sql/roles_erp.sql). Si la consulta falla, queda admin como siempre.
-      let rolAuth = 'admin'
-      let nombreAuth = ''
-      try {
-        const { data: fila } = await supabaseServidor()
-          .from('usuarios')
-          .select('nombre, apellidos, roles ( nombre )')
-          .eq('id', authData.user.id)
-          .maybeSingle()
-        const relacion = fila?.roles as unknown as RoleData | RoleData[] | null
-        const nombreRol = (Array.isArray(relacion) ? relacion[0]?.nombre : relacion?.nombre)?.toLowerCase()
-        if (nombreRol === 'madera' || esRolErp(nombreRol)) rolAuth = nombreRol
-        nombreAuth = `${fila?.nombre ?? ''} ${fila?.apellidos ?? ''}`.trim()
-      } catch {}
+      // El rol sale SIEMPRE de usuarios (spec de seguridad): la cuenta de Auth debe tener fila activa ahí.
+      // Admin = rol 'admin' en la base; ya no "toda cuenta de Auth es admin".
+      const { data: fila, error: errFila } = await supabaseServidor()
+        .from('usuarios')
+        .select('nombre, apellidos, activo, roles ( nombre )')
+        .eq('id', authData.user.id)
+        .maybeSingle()
+      if (errFila) return { error: `No se pudo revisar tu perfil: ${errFila.message}` }
+      if (!fila || fila.activo === false) return { error: 'Tu cuenta no está dada de alta (o está desactivada) en Usuarios. Avisa al administrador.' }
+      const relacion = fila.roles as unknown as RoleData | RoleData[] | null
+      const rolAuth = (Array.isArray(relacion) ? relacion[0]?.nombre : relacion?.nombre)?.toLowerCase() || ''
+      if (!rolAuth) return { error: 'Tu cuenta no tiene perfil asignado. Avisa al administrador.' }
+      const nombreAuth = `${fila.nombre ?? ''} ${fila.apellidos ?? ''}`.trim()
 
-      cookieStore.set('sula_session', JSON.stringify({
-        id: authData.user.id,
-        correo: authData.user.email,
-        ...(nombreAuth && rolAuth !== 'admin' ? { nombre: nombreAuth } : {}),
-        rol: rolAuth,
-      }), {
+      let valorAuth: string
+      try {
+        valorAuth = await valorSesionFirmada({ id: authData.user.id, correo: authData.user.email ?? undefined, nombre: nombreAuth || undefined, rol: rolAuth }, DOCE_HORAS * 1000)
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : 'No se pudo crear la sesión.' }
+      }
+      cookieStore.set(COOKIE_SESION, valorAuth, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
@@ -113,7 +117,7 @@ export async function loginAction(prevState: unknown, formData: FormData) {
       })
 
       registrarSesion('login', { id: authData.user.id, correo: authData.user.email, rol: rolAuth })
-      return { success: true, redirectUrl: destinoDe(rolAuth) }
+      return { success: true, redirectUrl: destinoDe(rolAuth), usuario: { id: authData.user.id, nombre: nombreAuth, rol: rolAuth } }
     }
   } catch {}
 
@@ -157,13 +161,19 @@ export async function loginAction(prevState: unknown, formData: FormData) {
         }
 
         // Guardar sesión en cookie
-        cookieStore.set('sula_session', JSON.stringify({
-          id: usuario.id,
-          nombre: `${usuario.nombre} ${usuario.apellidos || ''}`.trim(),
-          correo: usuario.correo,
-          username: usuario.username,
-          rol: userRole,
-        }), {
+        let valorUsuario: string
+        try {
+          valorUsuario = await valorSesionFirmada({
+            id: usuario.id,
+            nombre: `${usuario.nombre} ${usuario.apellidos || ''}`.trim(),
+            correo: usuario.correo,
+            username: usuario.username,
+            rol: userRole,
+          }, DOCE_HORAS * 1000)
+        } catch (e) {
+          return { error: e instanceof Error ? e.message : 'No se pudo crear la sesión.' }
+        }
+        cookieStore.set(COOKIE_SESION, valorUsuario, {
           httpOnly: true,
           secure: process.env.NODE_ENV === 'production',
           sameSite: 'lax',
@@ -172,7 +182,7 @@ export async function loginAction(prevState: unknown, formData: FormData) {
         })
 
         registrarSesion('login', { id: usuario.id, nombre: `${usuario.nombre} ${usuario.apellidos || ''}`.trim(), correo: usuario.correo, rol: userRole })
-        return { success: true, redirectUrl: destinoDe(userRole) }
+        return { success: true, redirectUrl: destinoDe(userRole), usuario: { id: usuario.id, nombre: `${usuario.nombre} ${usuario.apellidos || ''}`.trim(), rol: userRole } }
       }
     }
   } catch {
@@ -190,7 +200,7 @@ const USUARIO_OPERADOR = 'operador.planta'
  * No recibe nada del navegador: siempre usa el usuario compartido y siempre con rol operador.
  * La protección real es la clave de 3 dígitos de cada área.
  */
-export async function entrarComoOperador(): Promise<{ error?: string; success?: boolean; redirectUrl?: string }> {
+export async function entrarComoOperador(): Promise<{ error?: string; success?: boolean; redirectUrl?: string; usuario?: { id: string; nombre: string; rol: string } }> {
   const cookieStore = await cookies()
 
   const supabase = createServerClient(
@@ -237,7 +247,14 @@ export async function entrarComoOperador(): Promise<{ error?: string; success?: 
     // Cada tableta/celular abre sus áreas por separado aunque todos usen el mismo usuario
     dispositivo: crypto.randomUUID(),
   }
-  cookieStore.set('sula_session', JSON.stringify(sesion), {
+  // El operador conserva sus 7 días (su panel no cambia); solo que la cookie ahora va firmada
+  let valorOperador: string
+  try {
+    valorOperador = await valorSesionFirmada(sesion, SIETE_DIAS * 1000)
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'No se pudo crear la sesión.' }
+  }
+  cookieStore.set(COOKIE_SESION, valorOperador, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
@@ -246,7 +263,7 @@ export async function entrarComoOperador(): Promise<{ error?: string; success?: 
   })
 
   registrarSesion('login', sesion)
-  return { success: true, redirectUrl: '/operator/avances' }
+  return { success: true, redirectUrl: '/operator/avances', usuario: { id: sesion.id, nombre: sesion.nombre, rol: 'operador' } }
 }
 
 /** Cierra la sesión: borra la cookie (es httpOnly, el navegador no puede borrarla) y sale de Supabase Auth */

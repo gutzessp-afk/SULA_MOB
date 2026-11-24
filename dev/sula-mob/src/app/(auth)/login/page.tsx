@@ -8,6 +8,7 @@ import {
   ShieldCheck, HardHat,
 } from 'lucide-react'
 import { entrarComoOperador, loginAction } from './actions'
+import { avisarSesion } from '@/lib/sesion-canal'
 
 const inputClass =
   'h-[46px] w-full rounded-2xl border border-white/20 bg-white/[0.07] text-base text-white outline-none backdrop-blur-sm transition-colors placeholder:text-white/50 hover:border-white/30 focus:border-blue-400/60 focus:bg-white/[0.12] focus:ring-4 focus:ring-blue-500/15 sm:h-[48px] sm:text-[14.5px] ' +
@@ -26,6 +27,7 @@ export default function LoginPage() {
     setError(null)
     const result = await entrarComoOperador()
     if (result?.success && result.redirectUrl) {
+      if (result.usuario) avisarSesion({ tipo: 'cambio', ...result.usuario })
       window.location.assign(result.redirectUrl)
     } else {
       setError(result?.error ?? 'Respuesta no válida del servidor.')
@@ -45,6 +47,8 @@ export default function LoginPage() {
       setError(result.error)
       setLoading(false)
     } else if (result?.success && result.redirectUrl) {
+      // Las otras pestañas abiertas con otro usuario muestran "Cambiaste de usuario en otra pestaña"
+      if ('usuario' in result && result.usuario) avisarSesion({ tipo: 'cambio', ...result.usuario })
       window.location.assign(result.redirectUrl)
     } else {
       setError('Respuesta no válida del servidor.')

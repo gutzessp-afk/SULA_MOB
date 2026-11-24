@@ -20,6 +20,7 @@ import { cookies } from 'next/headers'
 import { createServerClient } from '@supabase/ssr'
 import bcrypt from 'bcryptjs'
 import { supabaseServidor } from '@/lib/admin-api'
+import { esAdmin as esAdminSesion, sesionVerificada } from '@/lib/sesion'
 
 export interface Perfil {
   tipo: 'usuario' | 'auth'
@@ -39,14 +40,9 @@ const USUARIO = /^[a-zA-Z0-9._-]{3,30}$/
 
 /** Id y rol de la sesión; null si no hay sesión de administrador */
 async function sesionAdmin(): Promise<{ id: string; correo: string } | null> {
-  const valor = (await cookies()).get('sula_session')?.value
-  if (!valor) return null
-  try {
-    const s = JSON.parse(valor)
-    return s?.rol === 'admin' && typeof s.id === 'string' ? { id: s.id, correo: s.correo ?? '' } : null
-  } catch {
-    return null
-  }
+  // Sesión firmada + rol de la base (src/lib/sesion.ts)
+  const s = await sesionVerificada()
+  return s && esAdminSesion(s) ? { id: s.id, correo: s.correo ?? '' } : null
 }
 
 /** Cliente de Supabase con las cookies de Supabase Auth (para cuentas tipo 'auth') */

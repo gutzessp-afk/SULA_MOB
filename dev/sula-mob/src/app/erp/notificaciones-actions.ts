@@ -10,7 +10,7 @@
  * RUTA: src/app/erp/notificaciones-actions.ts
  */
 
-import { cookies } from 'next/headers'
+import { sesionVerificada } from '@/lib/sesion'
 import { supabaseServidor } from '@/lib/admin-api'
 
 export interface AvisoErp {
@@ -19,16 +19,16 @@ export interface AvisoErp {
   mensaje: string
   leida: boolean
   explosionId: string | null
+  /** Pedido del aviso (para agrupar repetidos en Mobi) */
+  proyectoId: string | null
+  /** Aviso de chat: la conversación que abre (sql/mobi_chat.sql) */
+  conversacionId: string | null
   createdAt: string
 }
 
+/** id de la sesión firmada y verificada (src/lib/sesion.ts) */
 async function idSesion(): Promise<string | null> {
-  try {
-    const s = JSON.parse((await cookies()).get('sula_session')?.value || '{}')
-    return typeof s.id === 'string' && s.id ? s.id : null
-  } catch {
-    return null
-  }
+  return (await sesionVerificada())?.id ?? null
 }
 
 export async function getAvisos(limite = 40): Promise<{ avisos: AvisoErp[]; error?: string }> {
@@ -37,7 +37,8 @@ export async function getAvisos(limite = 40): Promise<{ avisos: AvisoErp[]; erro
   const supabase = supabaseServidor()
   const { data, error } = await supabase
     .from('notificaciones')
-    .select('id, tipo, mensaje, leida, proyecto_id, created_at')
+    // '*': trae conversacion_id si ya se corrió sql/mobi_chat.sql (y no truena si todavía no)
+    .select('*')
     .eq('destinatario_id', id)
     .order('created_at', { ascending: false })
     .limit(limite)
@@ -56,6 +57,8 @@ export async function getAvisos(limite = 40): Promise<{ avisos: AvisoErp[]; erro
       mensaje: String(n.mensaje ?? ''),
       leida: !!n.leida,
       explosionId: n.proyecto_id ? explosionDe.get(String(n.proyecto_id)) ?? null : null,
+      proyectoId: n.proyecto_id ? String(n.proyecto_id) : null,
+      conversacionId: n.conversacion_id ? String(n.conversacion_id) : null,
       createdAt: String(n.created_at),
     })),
   }

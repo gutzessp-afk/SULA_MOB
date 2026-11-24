@@ -9,22 +9,25 @@
  * RUTA: src/app/madera/actions.ts
  */
 
-import { cookies } from 'next/headers'
+import { sesionVerificada } from '@/lib/sesion'
 
 export interface SesionPanel {
+  /** id de usuarios (MobiChat lo compara con la sesión del servidor) */
+  id: string
   nombre: string
   correo: string
   rol: string
 }
 
 export async function sesionPanel(): Promise<SesionPanel | null> {
-  const valor = (await cookies()).get('sula_session')?.value
-  if (!valor) return null
+  // Sesión firmada + rol de la base (src/lib/sesion.ts)
+  const s = await sesionVerificada()
+  if (!s) return null
   try {
-    const s = JSON.parse(valor)
-    const rol = String(s?.rol ?? '').toLowerCase()
+    const rol = s.rol
     if (rol !== 'madera' && rol !== 'admin') return null
     return {
+      id: s.id,
       nombre: String(s.nombre || s.username || s.correo || (rol === 'admin' ? 'Administrador' : 'Área de Madera')),
       correo: String(s.correo ?? ''),
       rol,

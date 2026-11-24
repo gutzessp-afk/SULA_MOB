@@ -7,8 +7,8 @@
  *   leerExcelExplosion(buffer)  → encabezado + líneas de la hoja "EXPLOSION DE MATERIALES" (con las
  *                                 columnas COMPRAS / FINANZAS / ALMACEN si el archivo las trae)
  *   crearExcelExplosion(datos)  → .xlsx con la plantilla de SULA (la de ingeniería): A–H materiales,
- *                                 J–L COMPRAS (orden de compra, fecha, check), M–N FINANZAS (estado,
- *                                 fecha), O–R ALMACEN (estado, recibido, faltan = fórmula, fecha), leyenda de
+ *                                 J–L COMPRAS (orden de compra, fecha, check), M–N FINANZAS (ESTATUS,
+ *                                 fecha), O–R ALMACEN (ESTATUS, recibido, faltan = fórmula, fecha), leyenda de
  *                                 estados en N3:N5 y P3:P5 (fuente de las listas desplegables de M y O) y
  *                                 "Se compra" en S; colores de revisión, hoja REPORTE (tiempos, estatus, revisiones) y
  *                                 las hojas REGISTRO y FORMATO DE CONTROL en blanco, como el original.
@@ -30,6 +30,7 @@ import ExcelJS from 'exceljs'
 import {
   agruparPorUnidad, COLOR_ESTADO, colorClasificacion, colorMarca, esEstadoAlmacen, esEstadoPago, estadoAlmacenDe, estadoPagoDe,
   ESTADOS_ALMACEN, ESTADOS_PAGO, etiquetaRev, faltanDe, LEYENDA, normalizar, normalizarEstado,
+  detenidoPorCalidad, fechaHoraMx, textoObservacion,
   type EncabezadoRev, type EstadoAlmacen, type EstadoPago, type LineaRev, type Marca, type Revision,
 } from './explosion-revisiones'
 
@@ -171,8 +172,19 @@ export async function leerExcelExplosion(buffer: ArrayBuffer): Promise<Explosion
   // (plantilla: ORDEN DE COMPRA, FECHA, CHECK · FINANZAS, FECHA · ALMACEN, CANTIDAD, FECHA)
   const seguimiento: Partial<Record<CampoSeguimiento, number>> = {}
   let grupo: 'compras' | 'finanzas' | 'almacen' | null = null
+  /** Grupo de la fila de arriba (COMPRAS / FINANZAS / ALMACEN, celdas combinadas) para una columna */
+  const grupoArriba = (col: number): 'compras' | 'finanzas' | 'almacen' | null => {
+    if (filaEnc < 2) return null
+    const c = hoja.getRow(filaEnc - 1).getCell(col)
+    const g = normalizar(texto((c.isMerged ? c.master : c).value))
+    return g === 'compras' || g === 'finanzas' || g === 'almacen' ? g : null
+  }
   hoja.getRow(filaEnc).eachCell({ includeEmpty: false }, (cell, col) => {
     const t = normalizar(texto(cell.value))
+    grupo = grupoArriba(col) ?? grupo
+    // Formato nuevo: "ESTATUS" bajo su grupo (FINANZAS o ALMACEN); el viejo decía "FINANZAS"/"ALMACEN" en esta fila
+    if (t === 'estatus' && grupo === 'finanzas') { seguimiento.estado_pago ??= col; return }
+    if (t === 'estatus' && grupo === 'almacen') { seguimiento.estado_almacen ??= col; return }
     // Columna OC: las filas que el sistema exportó como "QUITADO" no se vuelven a importar
     if (t === 'oc' || t === 'orden de compra') { seguimiento.oc ??= col; grupo = 'compras' }
     else if (t === 'check' || t === 'compra') { seguimiento.comprado ??= col; grupo = 'compras' }
@@ -377,7 +389,8 @@ function hojaExplosion(wb: ExcelJS.Workbook, d: DatosExcel) {
   ws.columns = [
     { width: 28.3 }, { width: 54 }, { width: 16.4 }, { width: 16.4 }, { width: 15 },
     { width: 16.6 }, { width: 22 }, { width: 17 }, { width: 4 },
-    { width: 17 }, { width: 13 }, { width: 9 }, { width: 24 }, { width: 13 }, { width: 25 }, { width: 13 }, { width: 11 }, { width: 13 }, { width: 11 },
+    { width: 17 }, { width: 13 }, { width: 24 }, { width: 13 }, { width: 25 }, { width: 13 }, { width: 11 }, { width: 13 }, { width: 22 },
+    { width: 34 }, { width: 11 }, { width: 13 },
   ]
   const enc = d.revision.encabezado
   const arial = (extra: Partial<ExcelJS.Font> = {}): Partial<ExcelJS.Font> => ({ name: 'Arial', size: 11, ...extra })
@@ -435,9 +448,9 @@ function hojaExplosion(wb: ExcelJS.Workbook, d: DatosExcel) {
   ws.getCell('H6').alignment = { horizontal: 'center' }
   ws.mergeCells('B7:F7')
 
-  // Leyenda de estados (N3:N5 pago, P3:P5 almacén): también es la fuente de las listas desplegables
+  // Leyenda de estados (L3:L5 pago, N3:N5 almacén, arriba de su columna): también es la fuente de las listas desplegables
   for (let i = 0; i < 3; i++) {
-    for (const [col, estado] of [[14, ESTADOS_PAGO[i]], [16, ESTADOS_ALMACEN[i]]] as const) {
+    for (const [col, estado] of [[12, ESTADOS_PAGO[i]], [14, ESTADOS_ALMACEN[i]]] as const) {
       const c = ws.getCell(3 + i, col)
       c.value = estado
       c.font = arial({ bold: true, size: 9, color: { argb: ARGB(COLOR_ESTADO[estado].texto) } })
@@ -447,9 +460,9 @@ function hojaExplosion(wb: ExcelJS.Workbook, d: DatosExcel) {
     }
   }
 
-  // Fila 7: grupos COMPRAS (J:L) · FINANZAS (M:N) · ALMACEN (O:R)
-  for (const [desde, hasta, nombre, color] of [[10, 12, 'COMPRAS', '#C6E0B4'], [13, 14, 'FINANZAS', '#BDD7EE'], [15, 18, 'ALMACEN', '#F8CBAD']] as const) {
-    ws.mergeCells(7, desde, 7, hasta)
+  // Fila 7: grupos COMPRAS (J:K) · FINANZAS (L:M) · ALMACEN (N:R) · OBSERVACIONES (S)
+  for (const [desde, hasta, nombre, color] of [[10, 11, 'COMPRAS', '#C6E0B4'], [12, 13, 'FINANZAS', '#BDD7EE'], [14, 18, 'ALMACEN', '#F8CBAD'], [19, 19, 'OBSERVACIONES', '#D0CECE']] as const) {
+    if (hasta > desde) ws.mergeCells(7, desde, 7, hasta)
     const c = ws.getCell(7, desde)
     c.value = nombre
     c.font = arial({ bold: true })
@@ -458,10 +471,13 @@ function hojaExplosion(wb: ExcelJS.Workbook, d: DatosExcel) {
     c.border = BORDES
   }
 
-  // Fila 8: encabezados de columna (A–H de la explosión, I vacía, J–R seguimiento, S "Se compra")
+  // Fila 8: encabezados de columna (A–H de la explosión, I vacía, J–S seguimiento, T "Se compra", U fecha de planta).
+  // Sin CHECK: "comprado" = tiene ORDEN DE COMPRA. El importador lee por el texto del encabezado, así que
+  // los Excel viejos (con CHECK y FECHA de almacén) se siguen importando.
   const titulos: [number, string][] = [
     [1, 'Clave'], [2, 'Descripción'], [3, 'Unidad'], [4, 'Clasificación'], [5, 'Moneda'], [6, 'Costo'], [7, 'Cantidad Necesaria'], [8, 'Costo Estimado'],
-    [10, 'ORDEN DE COMPRA'], [11, 'FECHA'], [12, 'CHECK'], [13, 'FINANZAS'], [14, 'FECHA'], [15, 'ALMACEN'], [16, 'RECIBIDO'], [17, 'FALTAN'], [18, 'FECHA'], [19, 'SE COMPRA'],
+    [10, 'ORDEN DE COMPRA'], [11, 'FECHA'], [12, 'ESTATUS'], [13, 'FECHA'], [14, 'ESTATUS'], [15, 'RECIBIDO'], [16, 'FALTAN'], [17, 'RECIBIÓ'], [18, 'FECHA Y HORA'],
+    [19, 'OBSERVACIONES'], [20, 'SE COMPRA'], [21, 'FECHA DE PLANTA'],
   ]
   const filaEnc = ws.getRow(8)
   for (const [col, t] of titulos) {
@@ -471,8 +487,7 @@ function hojaExplosion(wb: ExcelJS.Workbook, d: DatosExcel) {
     c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: col >= 10 }
     c.border = { top: { style: 'thin' }, bottom: { style: 'double' } }
     if (col === 10 || col === 11) c.fill = relleno('#92D050')
-    else if (col === 12) c.fill = relleno('#FFFF00')
-    else if (col >= 13) c.fill = relleno('#F2F2F2')
+    else if (col >= 12) c.fill = relleno('#F2F2F2')
   }
   filaEnc.height = 18.75
   // Almacén: sin columnas de costo (vacías y ocultas para no mover el formato)
@@ -525,31 +540,34 @@ function hojaExplosion(wb: ExcelJS.Workbook, d: DatosExcel) {
       const almacen = estadoAlmacenDe(l)
       r.getCell(10).value = quitada ? 'QUITADO' : l.oc || ''
       r.getCell(11).value = !quitada && l.fecha_compra ? fechaExcel(l.fecha_compra) : ''
-      r.getCell(12).value = !quitada && l.comprado ? '✓' : ''
-      r.getCell(13).value = quitada ? '' : pago
-      r.getCell(14).value = !quitada && l.fecha_estado_pago ? fechaExcel(l.fecha_estado_pago) : ''
-      r.getCell(15).value = quitada ? '' : almacen
-      r.getCell(16).value = !quitada && l.cantidad_recibida != null ? Number(l.cantidad_recibida) : ''
+      r.getCell(12).value = quitada ? '' : pago
+      r.getCell(13).value = !quitada && l.fecha_estado_pago ? fechaExcel(l.fecha_estado_pago) : ''
+      r.getCell(14).value = quitada ? '' : almacen
+      r.getCell(15).value = !quitada && l.cantidad_recibida != null ? Number(l.cantidad_recibida) : ''
       // FALTAN: fórmula (si cambian RECIBIDO en Excel se recalcula); el resultado va guardado
-      r.getCell(17).value = quitada ? '' : { formula: `MAX(0,G${fila}-P${fila})`, result: faltanDe(l) }
-      r.getCell(18).value = !quitada && l.fecha_almacen ? fechaExcel(l.fecha_almacen) : ''
-      r.getCell(19).value = l.se_compra === true ? 'SI' : l.se_compra === false ? 'NO' : ''
-      for (let c = 1; c <= 19; c++) {
+      r.getCell(16).value = quitada ? '' : { formula: `MAX(0,G${fila}-O${fila})`, result: faltanDe(l) }
+      r.getCell(17).value = !quitada ? l.recibido_por || '' : ''
+      r.getCell(18).value = !quitada ? fechaHoraMx(l.fecha_hora_recepcion) : ''
+      r.getCell(19).value = !quitada ? textoObservacion(l) : ''
+      r.getCell(20).value = l.se_compra === true ? 'SI' : l.se_compra === false ? 'NO' : ''
+      r.getCell(21).value = l.fecha_planta ? fechaExcel(l.fecha_planta) : ''
+      for (let c = 1; c <= 21; c++) {
         if (c === 9) continue
         const cell = r.getCell(c)
         cell.font = arial(marca === 'disminucion' ? { color: { argb: 'FFFFFFFF' }, bold: true } : {})
         cell.border = BORDES
-        cell.alignment = { vertical: 'middle', horizontal: c >= 6 && c <= 8 ? 'right' : c >= 10 ? 'center' : 'left', wrapText: c === 2 }
+        cell.alignment = { vertical: 'middle', horizontal: c >= 6 && c <= 8 ? 'right' : c === 19 ? 'left' : c >= 10 ? 'center' : 'left', wrapText: c === 2 || c === 19 }
         if (c >= 6 && c <= 8) cell.numFmt = NUM
-        if (c === 16 || c === 17) cell.numFmt = '#,##0.###'
-        if (c === 11 || c === 14 || c === 18) cell.numFmt = 'dd/mm/yyyy'
+        if (c === 15 || c === 16) cell.numFmt = '#,##0.###'
+        if (c === 11 || c === 13 || c === 21) cell.numFmt = 'dd/mm/yyyy'
+        if (c === 19 && detenidoPorCalidad(l) && !quitada) cell.font = arial({ bold: true, color: { argb: 'FFB42318' } })
         // La clasificación conserva su color; el resto de la fila lleva el color de la revisión
         if (c === 4) cell.fill = relleno(colorClasificacion(l.clasificacion))
         else if (marca && c <= 8) cell.fill = relleno(colorMarca(marca))
       }
       // Estados con su color (el formato condicional los vuelve a pintar si se cambian en Excel)
       if (!quitada) {
-        for (const [c, e] of [[13, pago], [15, almacen]] as const) {
+        for (const [c, e] of [[12, pago], [14, almacen]] as const) {
           r.getCell(c).fill = relleno(COLOR_ESTADO[e].fondo)
           r.getCell(c).font = arial({ bold: true, size: 10, color: { argb: ARGB(COLOR_ESTADO[e].texto) } })
         }
@@ -597,14 +615,14 @@ function hojaExplosion(wb: ExcelJS.Workbook, d: DatosExcel) {
     ws.getCell(fila, 1).alignment = { wrapText: true }
   }
 
-  // Listas desplegables (M: $N$3:$N$5, O: $P$3:$P$5) y color por estado, como la plantilla
+  // Listas desplegables (L: $L$3:$L$5, N: $N$3:$N$5) y color por estado, como la plantilla
   for (const f of filasPartida) {
-    ws.getCell(f, 13).dataValidation = { type: 'list', allowBlank: true, formulae: ['$N$3:$N$5'], showErrorMessage: true }
-    ws.getCell(f, 15).dataValidation = { type: 'list', allowBlank: true, formulae: ['$P$3:$P$5'], showErrorMessage: true }
+    ws.getCell(f, 12).dataValidation = { type: 'list', allowBlank: true, formulae: ['$L$3:$L$5'], showErrorMessage: true }
+    ws.getCell(f, 14).dataValidation = { type: 'list', allowBlank: true, formulae: ['$N$3:$N$5'], showErrorMessage: true }
   }
   if (filasPartida.length) {
     const ultimaFila = filasPartida[filasPartida.length - 1]
-    for (const [col, estados] of [['M', ESTADOS_PAGO], ['O', ESTADOS_ALMACEN]] as const) {
+    for (const [col, estados] of [['L', ESTADOS_PAGO], ['N', ESTADOS_ALMACEN]] as const) {
       ws.addConditionalFormatting({
         ref: `${col}${filasPartida[0]}:${col}${ultimaFila}`,
         rules: estados.map((e, i) => ({
@@ -615,11 +633,11 @@ function hojaExplosion(wb: ExcelJS.Workbook, d: DatosExcel) {
     }
   }
 
-  ws.pageSetup.printArea = `A1:S${fila}`
+  ws.pageSetup.printArea = `A1:U${fila}`
   ws.pageSetup.printTitlesRow = '8:8'
 }
 
-/* ── Hoja 2: REPORTE (tiempos, estatus del pedido e historial de revisiones) ── */
+/* ── Hoja 2: REPORTE (tiempos, Estatus de Explosión e historial de revisiones) ── */
 function hojaReporte(wb: ExcelJS.Workbook, d: DatosExcel) {
   const ws = wb.addWorksheet('REPORTE')
   ws.columns = [{ width: 30 }, { width: 46 }, { width: 22 }, { width: 22 }, { width: 22 }, { width: 22 }, { width: 14 }]
@@ -655,11 +673,11 @@ function hojaReporte(wb: ExcelJS.Workbook, d: DatosExcel) {
   par(f++, 'Pausas', r.pausas)
   f++
 
-  titulo(f++, 'ESTATUS DEL PEDIDO — MOTIVOS POR LOS QUE NO SE PODÍA EXPLOSIONAR')
-  const encMot = ['Motivo', 'Detalle', 'Reportado', 'Reportó', 'Resuelto', 'Resolvió', 'Estado']
+  titulo(f++, 'ESTATUS DE EXPLOSIÓN — CAUSAS POR LAS QUE NO SE PODÍA EXPLOSIONAR')
+  const encMot = ['Causa', 'Detalle', 'Reportado', 'Reportó', 'Resuelto', 'Resolvió', 'Estado']
   encMot.forEach((t, i) => { const c = ws.getCell(f, i + 1); c.value = t; c.font = { name: 'Arial', size: 10, bold: true }; c.fill = relleno('#D9E1F2'); c.border = BORDES })
   f++
-  if (!r.motivos.length) { ws.getCell(f, 1).value = 'Sin motivos registrados.'; f++ }
+  if (!r.motivos.length) { ws.getCell(f, 1).value = 'Sin causas registradas.'; f++ }
   for (const m of r.motivos) {
     const vals = [m.texto, m.detalle, fechaHora(m.reportado_en), m.reportado_por, fechaHora(m.resuelto_en), m.resuelto_por ?? '—', m.resuelto ? 'RESUELTO' : 'PENDIENTE']
     vals.forEach((v, i) => {

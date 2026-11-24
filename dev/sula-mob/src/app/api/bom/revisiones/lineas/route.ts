@@ -21,6 +21,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { esAdmin, supabaseServidor } from '@/lib/admin-api'
 import { obtenerUsuarioDeSesion } from '@/lib/registrar-actividad'
 import { bloqueoEdicion, errorJson, leerExplosion, lineaEnRevision, revisionEditable } from '@/lib/explosion-servidor'
+import { hoyMexico } from '@/lib/explosion-revisiones'
 
 /** Campos editables que vienen en el body, ya validados */
 function camposDe(body: Record<string, unknown>): Record<string, unknown> {
@@ -78,6 +79,8 @@ export async function POST(request: NextRequest) {
       explosion_id: p.explosion.id,
       origen_id: null,
       orden: (ultimo?.orden ?? -1) + 1,
+      // Material agregado a mano: entra a planta hoy
+      fecha_planta: hoyMexico(),
     })
     .select()
     .single()

@@ -25,8 +25,7 @@ const cantidadTxt = (n: number) => (Number.isInteger(n) ? String(n) : n.toLocale
 /** "YA PEDIDO": etapa más avanzada de cada material (mismos colores del panel de madera) */
 const ESTILO_PEDIDO: Record<EstadoPedido, { txt: string; css: string }> = {
   falta: { txt: 'Falta pedir', css: 'bg-amber-500/15 text-amber-300 border-amber-400/30' },
-  pedido: { txt: 'Pedido', css: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30' },
-  comprado: { txt: 'Comprado', css: 'bg-emerald-600/80 text-white border-emerald-500' },
+  pedido: { txt: 'Comprado (con OC)', css: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30' },
   almacen: { txt: 'En almacén', css: 'bg-sky-600/80 text-white border-sky-500' },
   no_se_compra: { txt: 'No se compra', css: 'bg-white/[0.04] text-white/35 border-white/10' },
 };
@@ -221,7 +220,7 @@ export function ExplosionCompleta({ explosionId, onVista }: { explosionId: strin
                   <th className="text-left px-3 py-2 font-semibold">Estado</th>
                   <th className="text-center px-3 py-2 font-semibold">Se compra</th>
                   <th className="text-left px-3 py-2 font-semibold">OC</th>
-                  <th className="text-center px-3 py-2 font-semibold">Compra</th>
+                  <th className="text-center px-3 py-2 font-semibold">Fecha OC</th>
                   <th className="text-center px-3 py-2 font-semibold">Almacén</th>
                 </tr>
               </thead>
@@ -242,7 +241,7 @@ export function ExplosionCompleta({ explosionId, onVista }: { explosionId: strin
                     <td className="px-3 py-1.5"><PastillaPedido l={l} /></td>
                     <td className="px-3 py-1.5 text-center text-white/70">{l.se_compra === true ? 'SI' : l.se_compra === false ? 'NO' : '—'}</td>
                     <td className="px-3 py-1.5 font-mono text-white/75">{l.oc || <span className="text-white/25">—</span>}</td>
-                    <td className="px-3 py-1.5 text-center">{l.comprado ? <span className="inline-flex items-center gap-1 text-emerald-300"><CheckCircle2 className="w-3.5 h-3.5" />{fechaCorta(l.fecha_compra)}</span> : <span className="text-white/25">—</span>}</td>
+                    <td className="px-3 py-1.5 text-center">{l.oc.trim() && l.fecha_compra ? <span className="text-white/75 tabular-nums">{fechaCorta(l.fecha_compra)}</span> : <span className="text-white/25">—</span>}</td>
                     <td className="px-3 py-1.5 text-center">{l.almacen ? <span className="inline-flex items-center gap-1 text-sky-300"><CheckCircle2 className="w-3.5 h-3.5" />{fechaCorta(l.fecha_almacen)}</span> : <span className="text-white/25">—</span>}</td>
                   </tr>
                 ))}
@@ -267,7 +266,7 @@ export function ExplosionCompleta({ explosionId, onVista }: { explosionId: strin
                   {l.clasificacion && <span className="px-1.5 py-0.5 rounded font-semibold text-slate-900" style={{ background: colorClasificacion(l.clasificacion) }}>{l.clasificacion}</span>}
                   {!!l.costo && <span className="text-white/60">${dinero(Number(l.costo))}</span>}
                   {l.oc && <span className="text-white/60">OC {l.oc}</span>}
-                  {l.comprado && <span className="text-emerald-300">Comprado {fechaCorta(l.fecha_compra)}</span>}
+                  {l.oc.trim() && l.fecha_compra && <span className="text-emerald-300">Fecha OC {fechaCorta(l.fecha_compra)}</span>}
                   {l.almacen && <span className="text-sky-300">Almacén {fechaCorta(l.fecha_almacen)}</span>}
                 </div>
               </li>

@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { UserPlus, Search } from 'lucide-react';
+import { RecepcionAlmacen } from './RecepcionAlmacen';
 interface Rol {
   id: string;
   nombre: string;
@@ -37,6 +38,8 @@ export default function UsuariosPage() {
   const [rolId, setRolId] = useState('');
   const [areaId, setAreaId] = useState('');
   const [search, setSearch] = useState('');
+  // Pestañas: usuarios del sistema · nombres de quién recibe en almacén
+  const [pestana, setPestana] = useState<'usuarios' | 'recepcion'>('usuarios');
 
   const loadDependencies = useCallback(async () => {
     const [{ data: rData }, { data: aData }] = await Promise.all([
@@ -102,6 +105,15 @@ export default function UsuariosPage() {
   return (
     <div className="p-8 space-y-6 bg-[#0B0F17] min-h-screen text-slate-100">
       <h1 className="text-2xl font-bold text-white">Administración de Usuarios y Operadores</h1>
+
+      <div role="tablist" aria-label="Secciones" className="inline-flex rounded-xl border border-slate-800 bg-[#121824] p-1 text-sm font-semibold">
+        {([['usuarios', 'Usuarios'], ['recepcion', 'Recepción almacén']] as const).map(([v, t]) => (
+          <button key={v} type="button" role="tab" aria-selected={pestana === v} onClick={() => setPestana(v)}
+            className={`px-4 py-1.5 rounded-lg transition-colors ${pestana === v ? 'sula-pildora-activa' : 'text-slate-400 hover:text-white'}`}>{t}</button>
+        ))}
+      </div>
+
+      {pestana === 'recepcion' ? <RecepcionAlmacen /> : (<>
 
       <form onSubmit={handleCrearUsuario} className="bg-[#121824] border border-slate-800 p-6 rounded-2xl space-y-4">
         <h2 className="text-sm font-bold uppercase text-slate-400">Registrar Nuevo Usuario</h2>
@@ -179,6 +191,7 @@ export default function UsuariosPage() {
           </tbody>
         </table>
       </div>
+      </>)}
     </div>
   );
 }

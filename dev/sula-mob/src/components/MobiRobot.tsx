@@ -10,7 +10,7 @@ export default function MobiRobot({ variant }: MobiRobotProps) {
   // Se repite en cada mensaje: sin <defs> para no duplicar ids en la página
   if (variant === 'mini') {
     return (
-      <svg width="24" height="24" viewBox="0 -2 24 24" fill="none" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 -2 24 24" fill="none" aria-hidden="true" className="mobi-robot">
         <line x1="12" y1="3" x2="12" y2="0" stroke="#5a6070" strokeWidth="1.5" />
         <circle cx="12" cy="0" r="1.5" fill="#3b82f6">
           <animate attributeName="opacity" values="1;0.3;1" dur="2s" repeatCount="indefinite" />
@@ -36,7 +36,7 @@ export default function MobiRobot({ variant }: MobiRobotProps) {
           viewBox="0 -3 50 50"
           fill="none"
           aria-hidden="true"
-          className="mobi-float relative drop-shadow-[0_0_8px_rgba(59,130,246,0.35)]"
+          className="mobi-robot mobi-float relative drop-shadow-[0_0_8px_rgba(59,130,246,0.35)]"
         >
           <line x1="25" y1="8" x2="25" y2="2" stroke="#5a6070" strokeWidth="2" />
           <circle cx="25" cy="2" r="3" fill="#3b82f6">
@@ -83,7 +83,7 @@ export default function MobiRobot({ variant }: MobiRobotProps) {
         viewBox="-6 -8 132 163"
         fill="none"
         aria-hidden="true"
-        className="relative drop-shadow-[0_0_12px_rgba(59,130,246,0.25)]"
+        className="mobi-robot relative drop-shadow-[0_0_12px_rgba(59,130,246,0.25)]"
       >
         {/* Antena */}
         <line x1="50" y1="35" x2="50" y2="30" stroke="#5a6070" strokeWidth="2.5" />

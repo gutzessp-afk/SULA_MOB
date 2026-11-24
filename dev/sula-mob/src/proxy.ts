@@ -1,58 +1,52 @@
+/**
+ * proxy.ts
+ * ────────
+ * Quién entra a cada panel. La sesión es la cookie FIRMADA (src/lib/sesion-firma.ts) y el rol se lee
+ * de la base (src/lib/sesion.ts, caché 60 s): cambiar la cookie a mano o pegar una del formato viejo
+ * manda al login.
+ *
+ *   /admin/**     solo admin                                → los demás, a SU panel
+ *   /erp/**       compras, finanzas, almacén (+ admin)      → los demás, a su panel
+ *   /madera/**    madera (+ admin)                          → los demás, a su panel
+ *   /operator/**  como estaba: todos menos madera y perfiles ERP (que van a su panel)
+ * Las rutas /api/** no pasan por aquí (matcher): cada ruta revisa la sesión verificada y el rol dentro
+ * de la ruta y responde 401/403 en JSON (src/lib/admin-api.ts, src/lib/chat.ts).
+ *
+ * RUTA: src/proxy.ts
+ */
+
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { COOKIE_SESION } from '@/lib/sesion-firma'
+import { esAdmin, panelDe, ROLES_ERP_SESION, sesionDeValor } from '@/lib/sesion'
 
-/** Rol guardado en la cookie de sesión, o null si no hay sesión válida */
-function rolDeSesion(request: NextRequest): string | null {
-  const valor = request.cookies.get('sula_session')?.value
-  if (!valor) return null
-  for (const texto of [valor, decodeURIComponent(valor)]) {
-    try {
-      const sesion = JSON.parse(texto)
-      if (sesion && typeof sesion === 'object') return String(sesion.rol || 'operador').toLowerCase()
-    } catch {
-      // Se intenta con la otra forma de leerla
-    }
-  }
-  return null
-}
+const ERP = ROLES_ERP_SESION as readonly string[]
 
-const ERP = ['compras', 'finanzas', 'almacen']
-
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
-  const rol = rolDeSesion(request)
+  const sesion = await sesionDeValor(request.cookies.get(COOKIE_SESION)?.value)
 
-  // Sin sesión (o con la cookie dañada) no se entra a admin, operator, madera ni erp
-  if (!rol) {
-    return NextResponse.redirect(new URL('/login', request.url))
+  // Sin sesión válida (falta, alterada, vencida, formato viejo, usuario inactivo): al login y se borra la cookie
+  if (!sesion) {
+    const r = NextResponse.redirect(new URL('/login', request.url))
+    if (request.cookies.has(COOKIE_SESION)) r.cookies.delete(COOKIE_SESION)
+    return r
   }
 
-  // Área de madera: solo su panel (/madera). Si intenta entrar a admin u operator, regresa a su panel
-  if (rol === 'madera') {
-    if (!pathname.startsWith('/madera')) return NextResponse.redirect(new URL('/madera', request.url))
-    return NextResponse.next()
-  }
+  const rol = sesion.rol
+  const aSuPanel = () => NextResponse.redirect(new URL(panelDe(rol), request.url))
 
-  // Perfiles ERP (compras, finanzas, almacén): solo su panel (/erp, Dashboard y BOM)
-  if (ERP.includes(rol)) {
-    if (!pathname.startsWith('/erp')) return NextResponse.redirect(new URL('/erp', request.url))
-    return NextResponse.next()
-  }
+  // /admin: solo admin
+  if (pathname.startsWith('/admin')) return esAdmin(sesion) ? NextResponse.next() : aSuPanel()
 
-  // /erp es solo para esos perfiles y administradores (el admin puede revisarlo)
-  if (pathname.startsWith('/erp') && rol !== 'admin') {
-    return NextResponse.redirect(new URL('/operator', request.url))
-  }
+  // Área de madera: solo su panel
+  if (rol === 'madera') return pathname.startsWith('/madera') ? NextResponse.next() : aSuPanel()
 
-  // El panel de madera es solo para madera y administradores (el admin puede revisarlo)
-  if (pathname.startsWith('/madera') && rol !== 'admin') {
-    return NextResponse.redirect(new URL('/operator', request.url))
-  }
+  // Perfiles ERP: solo /erp
+  if (ERP.includes(rol)) return pathname.startsWith('/erp') ? NextResponse.next() : aSuPanel()
 
-  // Un operador no entra al panel de administración
-  if (pathname.startsWith('/admin') && rol !== 'admin') {
-    return NextResponse.redirect(new URL('/operator', request.url))
-  }
+  // /erp y /madera: además de su perfil, solo el admin (puede revisarlos)
+  if ((pathname.startsWith('/erp') || pathname.startsWith('/madera')) && !esAdmin(sesion)) return aSuPanel()
 
   return NextResponse.next()
 }

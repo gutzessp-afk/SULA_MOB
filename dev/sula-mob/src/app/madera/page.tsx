@@ -12,6 +12,7 @@
  * RUTA: src/app/madera/page.tsx
  */
 
+import { TemaToggle } from '@/components/TemaToggle';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, ArrowRight, ClipboardList, FileWarning, Loader2, PackageCheck, ShoppingCart, Trees, Wallet } from 'lucide-react';
@@ -62,7 +63,10 @@ export default function MaderaDashboard() {
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">Compras y almacén</h1>
           <p className="text-sm text-white/50 mt-1">Pedidos activos con explosión de materiales.</p>
         </div>
-        <SelectorAlcance soloMadera={soloMadera} onCambio={setSoloMadera} />
+        <div className="flex items-center gap-2">
+          <SelectorAlcance soloMadera={soloMadera} onCambio={setSoloMadera} />
+          <TemaToggle />
+        </div>
       </div>
 
       {error && (

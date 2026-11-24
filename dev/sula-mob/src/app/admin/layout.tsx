@@ -25,6 +25,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { logoutAction } from '@/app/(auth)/login/actions';
+import { avisarSesion, borrarMobiDe } from '@/lib/sesion-canal';
 import { limpiarCache } from '@/lib/cache-datos';
 import InstallPWA from '@/components/InstallPWA';
 import MobiChat from '@/components/MobiChat';
@@ -33,6 +34,7 @@ import { AlertaRetrasos } from '@/components/AlertaRetrasos';
 import { AvisoNotificaciones } from '@/components/AvisoNotificaciones';
 import { AvisosAdminProvider } from '@/components/dashboard/NotificationBellAdmin';
 import { obtenerPerfil } from '@/app/admin/perfil/actions';
+import { idSesionPagina } from '@/app/sesion-actions';
 import { EVENTO_PERFIL } from '@/lib/perfil';
 
 /* ── Secciones del menú ── */
@@ -91,6 +93,9 @@ function PanelAdmin({ children }: { children: React.ReactNode }) {
   // Nombre real del administrador para la tarjeta del menú (se actualiza al editar el perfil)
   const [miNombre, setMiNombre] = useState('');
   const [miFoto, setMiFoto] = useState<string | null>(null);
+  // Con qué usuario se dibujó la página: Mobi lo compara con la sesión para detectar cambios en otra pestaña
+  const [idPagina, setIdPagina] = useState<string | null>(null);
+  useEffect(() => { void idSesionPagina().then(setIdPagina); }, []);
   useEffect(() => {
     const leer = () => {
       void obtenerPerfil().then(p => {
@@ -113,6 +118,9 @@ function PanelAdmin({ children }: { children: React.ReactNode }) {
   const handleLogout = async () => {
     localStorage.removeItem('sula_user');
     limpiarCache();
+    // Se borra lo que Mobi guardó de este usuario y se avisa a las otras pestañas
+    borrarMobiDe(idPagina);
+    avisarSesion({ tipo: 'cierre' });
     await logoutAction();
     router.push('/login');
   };
@@ -234,10 +242,10 @@ function PanelAdmin({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="sula-fondo min-h-screen bg-[#060910] text-slate-100 font-sans selection:bg-blue-500 selection:text-white">
+    <div className="sula-admin sula-fondo min-h-screen bg-[#060910] text-slate-100 font-sans selection:bg-blue-500 selection:text-white">
 
       {/* Fondo global: <Image> lo sirve en AVIF/WebP al tamaño de la pantalla */}
-      <div className="fixed inset-0 pointer-events-none opacity-[0.22] z-0">
+      <div className="sula-foto fixed inset-0 pointer-events-none opacity-[0.22] z-0">
         <Image
           src="/fondo_dashboard.jpeg"
           alt=""
@@ -353,7 +361,7 @@ function PanelAdmin({ children }: { children: React.ReactNode }) {
         </div>
       </main>
 
-      <MobiChat />
+      <MobiChat chat="admin" usuarioPagina={idPagina} />
       {/* Arrastrar el PDF de un pedido en Dashboard, Terminados, Calendario o Reportes → orden nueva */}
       <SoltarPedido />
       {/* Tono de celular y aviso cuando un operador reporta un atraso */}

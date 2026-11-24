@@ -220,7 +220,7 @@ export default function ActividadesPage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-8">
       <div 
-        className="relative overflow-hidden rounded-[26px] border border-white/20 bg-white/[0.05] p-6 sm:p-8 shadow-[0_32px_90px_-28px_rgba(0,0,0,0.85)] ring-1 ring-inset ring-white/10 backdrop-blur-2xl backdrop-saturate-[1.7] flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-cover bg-center"
+        className="sula-oscuro relative overflow-hidden rounded-[26px] border border-white/20 bg-white/[0.05] p-6 sm:p-8 shadow-[0_32px_90px_-28px_rgba(0,0,0,0.85)] ring-1 ring-inset ring-white/10 backdrop-blur-2xl backdrop-saturate-[1.7] flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-cover bg-center"
         style={{ backgroundImage: `linear-gradient(to right, rgba(11,15,23,0.95), rgba(18,24,36,0.8)), url('/images/nuevap.webp')` }}
       >
         <div>
@@ -349,7 +349,7 @@ export default function ActividadesPage() {
                 } ${dragId === a.id ? 'opacity-40 ring-2 ring-emerald-400/40' : ''}`}
               >
                 <div 
-                  className="h-36 bg-cover bg-center relative p-4 flex justify-between items-start"
+                  className="sula-oscuro h-36 bg-cover bg-center relative p-4 flex justify-between items-start"
                   style={{ backgroundImage: `linear-gradient(to bottom, rgba(11,15,23,0.3), rgba(18,24,36,0.9)), url('${bgImg}')` }}
                 >
                   <div className="flex items-center gap-2">

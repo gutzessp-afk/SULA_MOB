@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
+import { sesionVerificada } from '@/lib/sesion';
 import { notificarIncidencia } from '@/lib/notificar';
 import { createClient } from '@supabase/supabase-js';
 
@@ -11,10 +11,8 @@ function getSupabase() {
 }
 
 export async function POST(request: NextRequest) {
-  const cookieStore = await cookies();
-  const session = cookieStore.get('sula_session');
-
-  if (!session?.value) {
+  // Sesión firmada y verificada (src/lib/sesion.ts)
+  if (!(await sesionVerificada())) {
     return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
   }
 

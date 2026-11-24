@@ -9,7 +9,7 @@
  * RUTA: src/app/erp/actions.ts
  */
 
-import { cookies } from 'next/headers'
+import { sesionVerificada } from '@/lib/sesion'
 
 export interface SesionErp {
   /** id de usuarios (para la campana: notificaciones.destinatario_id) */
@@ -22,11 +22,11 @@ export interface SesionErp {
 const ROLES = ['admin', 'compras', 'finanzas', 'almacen'] as const
 
 export async function sesionErp(): Promise<SesionErp | null> {
-  const valor = (await cookies()).get('sula_session')?.value
-  if (!valor) return null
+  // Sesión firmada + rol de la base (src/lib/sesion.ts)
+  const s = await sesionVerificada()
+  if (!s) return null
   try {
-    const s = JSON.parse(valor)
-    const rol = String(s?.rol ?? '').toLowerCase() as SesionErp['rol']
+    const rol = s.rol as SesionErp['rol']
     if (!ROLES.includes(rol)) return null
     return {
       id: String(s.id ?? ''),
