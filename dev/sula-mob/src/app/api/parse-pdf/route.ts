@@ -7,6 +7,17 @@
  *
  * RUTA DEL ARCHIVO: src/app/api/parse-pdf/route.ts
  *
+ * Lectores, en orden; se queda con el primero que "funcione" (número de pedido + al menos 1 partida
+ * con clave) y lo dice en `metodo`:
+ *   1. plantilla-original  (GRUPO AVANT CIM, la de siempre)          ┐ parseText(), sin cambios
+ *   2. plantilla-watts     (emisor WATTS SUSTENTABLES, nov-2026)     ┘
+ *   3. plantilla-3         (partidas con los campos separados por espacios) → leerPlantilla3()
+ *   4. ia                  respaldo con Groq (src/lib/pedido-ia.ts): solo si 1–3 no sirven; manda
+ *                          el TEXTO del PDF, valida todo y descarta claves que no estén en el texto.
+ *                          La pantalla muestra "Plantilla nueva leída con IA. Revisa…".
+ * Si ninguno funciona se responde como siempre: lo que sacó el lector 1–2 (si trae número o cliente)
+ * o "No se reconoció el formato del pedido". Solo admin (los dos lugares que suben pedidos son del admin).
+ *
  * ¿Por qué pdf-parse v1 y no pdfjs-dist directo?
  * pdfjs-dist v5 necesita un "worker" (.mjs separado) que
  * Vercel serverless no puede resolver. pdf-parse v1.1.1
@@ -16,6 +27,8 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
+import { esAdmin } from '@/lib/admin-api'
+import { leerPedidoConIA } from '@/lib/pedido-ia'
 
 /* ═══════════════════════════════════════
    POLYFILLS — DOMMatrix, Path2D e ImageData
@@ -54,6 +67,10 @@ interface PedidoData {
   observaciones?: string
   /** Plantilla nueva: el cliente final (renglón debajo del número, ej. "MANGO MNG") */
   cliente_final?: string
+  /** Qué lector lo leyó (la pantalla avisa cuando es 'ia') */
+  metodo?: 'plantilla-original' | 'plantilla-watts' | 'plantilla-3' | 'ia'
+  /** Avisos para la persona que revisa (texto recortado para la IA, partidas descartadas…) */
+  avisos?: string[]
   _raw_text?: string
 }
 
@@ -115,6 +132,15 @@ async function extractTextFromPdf(pdfBytes: Uint8Array): Promise<string> {
 const RE_FORMATO_WATTS = /\d{4}-\d{2}-\d{2}[ \t]*\n\s*Fecha\s+de\s+Entrega:?/i
 /** Emisor de la plantilla anterior */
 const RE_EMISOR_ANTERIOR = /GRUPO\s+AVANT/i
+/**
+ * Emisor WATTS SUSTENTABLES en el bloque "Elaborado por:" (a pocos renglones). Hace falta porque el
+ * CLIENTE FINAL puede ser GRUPO AVANT CIM (Ped_5: "5 / GRUPO AVANT CIM / …"): buscar GRUPO AVANT en todo
+ * el texto lo confundía con la plantilla anterior y no se leía el número corto ni el encabezado.
+ */
+const RE_EMISOR_WATTS = /Elaborado\s+por:?[^\n]*\n(?:[^\n]*\n){0,6}?\s*WATTS\s+SUSTENTABLES/i
+
+/** Plantilla Watts: fecha de entrega antes de su etiqueta y emisor WATTS (o sin GRUPO AVANT en ningún lado) */
+const esFormatoWatts = (raw: string) => RE_FORMATO_WATTS.test(raw) && (RE_EMISOR_WATTS.test(raw) || !RE_EMISOR_ANTERIOR.test(raw))
 
 /** Renglones de la dirección del emisor (se repiten en el encabezado y no son descripción) */
 const RE_DIRECCION_EMISOR = /Camino\s+Antig|Cocotitlan|Cobarrubias|C\.\s*P\.\s*\d{5}|Edo\.\s*de\s+M[eé]xico/i
@@ -296,7 +322,7 @@ function parseText(raw: string): PedidoData {
   }
 
   // ── Plantilla nueva (emisor WATTS SUSTENTABLES): reemplaza los campos del encabezado ──
-  const formatoWatts = RE_FORMATO_WATTS.test(raw) && !RE_EMISOR_ANTERIOR.test(raw)
+  const formatoWatts = esFormatoWatts(raw)
   if (formatoWatts) leerEncabezadoWatts(raw, result)
 
   // ── Partidas (tabla de items) ──
@@ -468,10 +494,62 @@ function parseText(raw: string): PedidoData {
 }
 
 /* ═══════════════════════════════════════
+   PLANTILLA 3 — partidas con los campos separados por espacios
+   ───────────────────────────────────────
+   Mismo encabezado que la plantilla Watts (número corto en el primer renglón, se rellena a 4), pero
+   cada partida viene con espacios entre los campos, en cualquiera de estos dos órdenes:
+     "Pieza 1.00 0.00 0.00 2-1-0073-0006 FACADE SIN PANEL"   (unidad, cantidad, precio, importe, clave, descripción)
+     "1.00 Pieza 2-1-0073-0006 FACADE SIN PANEL 0.00 0.00"   (cantidad, unidad, clave, descripción[, precio, importe])
+   La descripción puede seguir en los renglones de abajo. Solo se usa si los lectores 1–2 no
+   funcionaron, así que no cambia nada de lo que ya se leía.
+   ═══════════════════════════════════════ */
+
+const UNIDAD = '(Pieza|Juego|Metro|Kg|Litro|Servicio)'
+const CLAVE = '(\\d+(?:-\\d+){2,})'
+const RE_P3_A = new RegExp(`^${UNIDAD}\\s+([\\d,]+(?:\\.\\d+)?)\\s+[\\d,]+\\.\\d{2}\\s+[\\d,]+\\.\\d{2}\\s+${CLAVE}\\s+(.+)$`, 'i')
+const RE_P3_B = new RegExp(`^([\\d,]+(?:\\.\\d+)?)\\s+${UNIDAD}\\s+${CLAVE}\\s+(.+?)(?:\\s+[\\d,]+\\.\\d{2}){0,2}$`, 'i')
+const RE_FIN_PARTIDAS = /^(Subtotal|IVA|Total|Descuento|Moneda|Condici|Elaborado|Fecha|Referencia|Pedido|--\s*\d+\s+of)/i
+
+function leerPlantilla3(raw: string, base: PedidoData): PedidoData {
+  const r: PedidoData = { ...base, partidas: [] }
+  const lineas = raw.split('\n').map(l => l.replace(/\t/g, ' ').trim())
+  const primera = lineas.find(Boolean) ?? ''
+  if (/^\d{1,6}$/.test(primera)) r.numero_pedido = primera.padStart(4, '0')
+  else if (/^\d{1,6}$/.test(r.numero_pedido)) r.numero_pedido = r.numero_pedido.padStart(4, '0')
+
+  for (let i = 0; i < lineas.length; i++) {
+    const l = lineas[i]
+    const a = l.match(RE_P3_A)
+    const b = a ? null : l.match(RE_P3_B)
+    if (!a && !b) continue
+    const unidad = a ? a[1] : b![2]
+    const cantidad = Math.round(parseFloat((a ? a[2] : b![1]).replace(/,/g, '')))
+    const clave = a ? a[3] : b![3]
+    const partes = [(a ? a[4] : b![4]).trim()]
+    // La descripción sigue abajo hasta otra partida o el final de la tabla
+    while (i + 1 < lineas.length) {
+      const sig = lineas[i + 1]
+      if (!sig || RE_P3_A.test(sig) || RE_P3_B.test(sig) || RE_FIN_PARTIDAS.test(sig) || RE_DIRECCION_EMISOR.test(sig) || /^\d{1,6}$/.test(sig) || /^\d{4}-\d{2}-\d{2}/.test(sig)) break
+      partes.push(sig)
+      i++
+    }
+    if (cantidad > 0) r.partidas.push({ cantidad, clave, unidad, descripcion: partes.join(' ').replace(/\s+/g, ' ').trim() })
+  }
+  if (!r.cliente) r.cliente = 'WATTS SUSTENTABLES'
+  return r
+}
+
+/** Un lector "funcionó" si sacó número de pedido y al menos una partida con clave */
+const funciono = (p: PedidoData) => !!p.numero_pedido && p.partidas.some(x => !!x.clave)
+
+/* ═══════════════════════════════════════
    HANDLER POST
    ═══════════════════════════════════════ */
 
 export async function POST(request: NextRequest) {
+  // Solo admin: lo usan Proyectos ("Cargar Pedido PDF") y el arrastre del Dashboard; además el respaldo
+  // con IA gasta cuota de Groq
+  if (!(await esAdmin())) return NextResponse.json({ error: 'Solo administradores.' }, { status: 403 })
   try {
     const formData = await request.formData()
     const file = formData.get('pdf')
@@ -495,8 +573,39 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // 1 y 2: plantilla original y plantilla Watts (el mismo lector de siempre)
     const pedido = parseText(text)
+    const formatoWatts = esFormatoWatts(text)
+    if (funciono(pedido)) return NextResponse.json({ ...pedido, metodo: formatoWatts ? 'plantilla-watts' : 'plantilla-original' })
 
+    // 3: plantilla con las partidas separadas por espacios
+    const p3 = leerPlantilla3(text, pedido)
+    if (funciono(p3)) return NextResponse.json({ ...p3, metodo: 'plantilla-3' })
+
+    // 4: respaldo con IA (solo el texto; todo se valida y nada se crea sin que la persona confirme)
+    const ia = await leerPedidoConIA(text)
+    if (!('error' in ia)) {
+      const avisos: string[] = []
+      if (ia.recortado) avisos.push('El texto del pedido era muy largo: la IA solo leyó el inicio. Revisa que estén todas las partidas.')
+      if (ia.descartadas) avisos.push(`Se descartaron ${ia.descartadas} partida(s) que la IA regresó con una clave que no está en el PDF o con datos inválidos.`)
+      const leido: PedidoData = {
+        numero_pedido: ia.numero_pedido,
+        cliente: pedido.cliente && formatoWatts ? pedido.cliente : 'WATTS SUSTENTABLES',
+        fecha: ia.fecha,
+        fecha_entrega: ia.fecha_entrega,
+        referencia_sucursal: ia.referencia_sucursal,
+        elaborado_por: ia.elaborado_por,
+        partidas: ia.partidas,
+        ...(ia.cliente_final ? { cliente_final: ia.cliente_final } : {}),
+        metodo: 'ia',
+        ...(avisos.length ? { avisos } : {}),
+        _raw_text: text,
+      }
+      return NextResponse.json(leido)
+    }
+    console.error('[parse-pdf] ningún lector funcionó y el respaldo con IA falló:', ia.error)
+
+    // Como siempre: lo que sacó el lector de siempre, si trae número o cliente (aunque sin partidas)
     if (!pedido.numero_pedido && !pedido.cliente) {
       return NextResponse.json(
         { error: 'No se reconoció el formato del pedido. Sube un PDF de pedido SULA válido.' },
@@ -504,7 +613,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    return NextResponse.json(pedido)
+    return NextResponse.json({ ...pedido, metodo: formatoWatts ? 'plantilla-watts' : 'plantilla-original' })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     console.error('Error parseando PDF:', msg, err)

@@ -28,6 +28,10 @@ export interface PedidoData {
   referencia_sucursal: string
   elaborado_por: string
   partidas: Partida[]
+  /** Qué lector lo leyó (/api/parse-pdf): 'ia' = plantilla desconocida leída con el respaldo de IA */
+  metodo?: 'plantilla-original' | 'plantilla-watts' | 'plantilla-3' | 'ia'
+  /** Avisos del lector (texto recortado, partidas descartadas…) */
+  avisos?: string[]
   /** Texto crudo extraído del PDF — para diagnóstico cuando un campo no se detecta */
   _raw_text?: string
 }

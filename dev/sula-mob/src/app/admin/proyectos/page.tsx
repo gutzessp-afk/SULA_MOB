@@ -198,6 +198,8 @@ export default function ProyectosPage() {
 
   const [isParsingPdf, setIsParsingPdf] = useState(false);
   const [pdfSuccess, setPdfSuccess] = useState('');
+  // Pedido leído con el respaldo de IA (plantilla desconocida): aviso para revisar antes de crear
+  const [avisoIa, setAvisoIa] = useState<string[] | null>(null);
   const [rawPdfText, setRawPdfText] = useState('');
   const [showRawText, setShowRawText] = useState(false);
 
@@ -411,6 +413,7 @@ export default function ProyectosPage() {
       setReferencia(pedido.referencia_sucursal || '');
       setElaboradoPor(pedido.elaborado_por || '');
       setRawPdfText(pedido._raw_text || '');
+      setAvisoIa(pedido.metodo === 'ia' ? pedido.avisos ?? [] : null);
 
       if (pedido.partidas.length > 0) {
         setPartidas(pedido.partidas.map(p => ({
@@ -497,6 +500,7 @@ export default function ProyectosPage() {
     setPartidas([{ cantidad: 1, clave: '', unidad: 'Pieza', descripcion: '', precio: 0 }]);
     setSelectedAreas([]);
     setPdfSuccess('');
+    setAvisoIa(null);
     setRawPdfText('');
     setShowRawText(false);
   };
@@ -787,6 +791,12 @@ export default function ProyectosPage() {
             </div>
             {pdfSuccess && (
               <div className="px-5 pb-4 -mt-1 space-y-2">
+                {avisoIa && (
+                  <div role="alert" className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs text-amber-200">
+                    <p><b>⚠ Plantilla nueva leída con IA.</b> Revisa número, fechas y partidas antes de crear la orden.</p>
+                    {avisoIa.map(a => <p key={a} className="mt-0.5">{a}</p>)}
+                  </div>
+                )}
                 <p className="text-xs text-emerald-400 font-bold bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-2 inline-block">{pdfSuccess}</p>
                 <div className="flex items-center gap-3">
                   <button

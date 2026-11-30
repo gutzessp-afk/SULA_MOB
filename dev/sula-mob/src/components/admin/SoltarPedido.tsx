@@ -32,6 +32,8 @@ interface PartidaLeida { cantidad: number; clave: string; unidad: string; descri
 interface PedidoLeido {
   numero_pedido: string; cliente: string; fecha: string; fecha_entrega: string;
   referencia_sucursal: string; elaborado_por: string; partidas: PartidaLeida[];
+  /** 'ia' = plantilla desconocida leída con el respaldo de IA (/api/parse-pdf) */
+  metodo?: string; avisos?: string[];
 }
 interface Area { id: string; nombre: string }
 
@@ -168,6 +170,12 @@ export function SoltarPedido() {
               const piezas = p.partidas.reduce((s, x) => s + (Number(x.cantidad) || 0), 0);
               return (
                 <div className="space-y-4">
+                  {p.metodo === 'ia' && (
+                    <div role="alert" className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs text-amber-200">
+                      <p><b>⚠ Plantilla nueva leída con IA.</b> Revisa número, fechas y partidas antes de crear la orden.</p>
+                      {(p.avisos ?? []).map(a => <p key={a} className="mt-0.5">{a}</p>)}
+                    </div>
+                  )}
                   <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4 grid gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
                     <p><span className="text-white/45">Código: </span><b className="text-white">PED-{p.numero_pedido}</b></p>
                     <p><span className="text-white/45">Cliente: </span><span className="text-white/85">{p.cliente || '—'}</span></p>
