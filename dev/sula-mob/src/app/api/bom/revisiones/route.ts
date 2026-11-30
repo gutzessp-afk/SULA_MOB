@@ -34,6 +34,12 @@ import { lineaConContenido, type EncabezadoRev } from '@/lib/explosion-revisione
 const SIN_CACHE = { headers: { 'Cache-Control': 'no-store' } }
 const CAMPOS_ENCABEZADO: Exclude<keyof EncabezadoRev, 'desde_plano'>[] = ['fecha', 'cliente', 'proyecto', 'pedido', 'orden_produccion', 'usuario']
 
+/** Del cálculo desde plano solo viaja lo que pinta la hoja (la memoria completa trae costos) */
+function sinMemoria(encabezado: Record<string, unknown> | null) {
+  const d = encabezado?.desde_plano as { por?: string; modo?: string; sugeridas?: unknown } | undefined
+  return d ? { ...encabezado, desde_plano: { por: d.por, modo: d.modo, sugeridas: d.sugeridas } } : encabezado
+}
+
 export async function GET(request: NextRequest) {
   if (!(await puedeVerBom())) return errorJson('Sin permiso.', 403)
   const explosionId = request.nextUrl.searchParams.get('explosion_id')
@@ -55,6 +61,7 @@ export async function GET(request: NextRequest) {
   const conCostos = await verCostos()
   const revisiones = (revs ?? []).map(r => ({
     ...r,
+    encabezado: sinMemoria(r.encabezado),
     lineas: (porRevision.get(r.id) ?? []).map(l => {
       const { costo, ...resto } = l
       return conCostos ? { ...resto, costo: Number(costo), cantidad: Number(l.cantidad) } : { ...resto, cantidad: Number(l.cantidad) }

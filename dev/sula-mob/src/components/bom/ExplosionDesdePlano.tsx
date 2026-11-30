@@ -4,8 +4,11 @@
  * ExplosionDesdePlano.tsx — asistente "Crear explosión desde plano" (solo admin)
  * ──────────────────────────────────────────────────────────────────────────────
  * 1 Pedido · 2 Planos por partida (despiece guardado o PDF) · 3 Cálculo (modo y merma) · 4 Vista previa.
+ * Pedido sin explosión → REV-00; con REV-xx → la siguiente, con lo que cambia (agregado, cambió, quitado) antes de
+ * crearla. Se puede abrir con un PDF arrastrado (`archivo`) o con un plano del Catálogo (`plano`): se reconoce si es
+ * una orden de compra, se sugiere el pedido por la clave y se asigna a su partida.
  * La vista previa la calcula el servidor cada vez que se cambia algo (/api/bom/desde-plano/calcular); aquí solo
- * se guarda lo que eligió el admin. Nada se escribe hasta "Crear REV-00 (borrador)", que exige cero rojos.
+ * se guarda lo que eligió el admin. Nada se escribe hasta "Crear REV-xx (borrador)", que exige cero rojos.
  *
  * RUTA: src/components/bom/ExplosionDesdePlano.tsx
  */
@@ -14,14 +17,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Bomb, Check, ChevronDown, Loader2, Plus, Search, Trash2, Undo2, Upload, X } from 'lucide-react';
 import { PortalPanel } from '@/components/PortalPanel';
 import { useDebounce } from '@/hooks/useDebounce';
-import { CLASIFICACIONES, colorClasificacion, UNIDADES } from '@/lib/explosion-revisiones';
+import { CLASIFICACIONES, colorClasificacion, etiquetaRev, UNIDADES } from '@/lib/explosion-revisiones';
 import type { MaterialCatalogo } from '@/lib/explosion-desde-plano/claves';
+import type { Cambio, Decision, Siguiente } from '@/lib/explosion-desde-plano/rev-siguiente';
+import type { Solicitud, Sugerido } from '@/lib/explosion-desde-plano/servidor';
 import type { Agregado, Edicion, Eleccion, RenglonVista, VistaPrevia } from '@/lib/explosion-desde-plano/vista-previa';
 
-interface PedidoLista { id: string; codigo: string; nombre: string }
+interface PedidoLista { id: string; codigo: string; nombre: string; actual: number | null; terminada: boolean }
 interface Plano { clave: string; descripcion: string | null }
 interface Partida { id: string; clave: string; descripcion: string; cantidad: number; clavePlano: string }
-interface Pedido { id: string; codigo: string; nombre: string; partidas: Partida[] }
+interface Pedido { id: string; codigo: string; nombre: string; partidas: Partida[]; ultima: { numero: number; borrador: boolean } | null }
+type VistaSiguiente = Pick<Siguiente, 'cambios' | 'avisos' | 'resumen' | 'sinCambios'> & { numero: number; base: { id: string; numero: number; borrador: boolean } };
+/** El plano con el que se abrió el asistente */
+interface Origen { nombre: string; claves: string[]; sugeridos: Sugerido[]; archivo: File | null; despiece: string | null }
+export interface PlanoCatalogoInicial { fileId: string; nombre: string; clave: string | null; conDespiece: boolean }
 type Merma = 'lamina' | 'inox' | 'tubo' | 'madera';
 type Medida = { largo?: string; ancho?: string; cantidad?: string };
 
@@ -44,22 +53,43 @@ const dinero = (t: string) => Number(t).toLocaleString('es-MX', { style: 'curren
 const aFraccion = (t: string) => (/^\d{1,3}(\.\d{1,2})?$/.test(t.trim()) ? String(Math.round(Number(t) * 100) / 10000) : undefined);
 const aPorciento = (t: string) => String(Math.round(Number(t) * 10000) / 100);
 
+class ErrorApi extends Error {
+  constructor(mensaje: string, readonly datos: { confirmar?: string } | null) { super(mensaje); }
+}
+
 async function pedir<T>(url: string, opciones?: RequestInit): Promise<T> {
   const r = await fetch(url, { cache: 'no-store', ...opciones });
   const d = await r.json().catch(() => null);
-  if (!r.ok || !d) throw new Error(d?.error || `Error ${r.status}`);
+  if (!r.ok || !d) throw new ErrorApi(d?.error || `Error ${r.status}`, d);
   return d as T;
 }
 const json = (cuerpo: unknown, signal?: AbortSignal): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo), signal });
 const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : 'No se pudo completar.');
 
-export function ExplosionDesdePlano({ proyectoInicial, onCerrar, onCreada }: { proyectoInicial?: string; onCerrar: () => void; onCreada: (explosionId: string) => void }) {
+export function ExplosionDesdePlano({ proyectoInicial, archivo, plano, onOc, onCerrar, onCreada }: {
+  proyectoInicial?: string;
+  /** PDF arrastrado */
+  archivo?: File;
+  /** Plano del Catálogo */
+  plano?: PlanoCatalogoInicial;
+  /** Qué hacer si el PDF resulta ser una orden de compra (sin esto solo se avisa) */
+  onOc?: (archivo: File) => void;
+  onCerrar: () => void;
+  onCreada: (explosionId: string) => void;
+}) {
   const [paso, setPaso] = useState(0);
   const [error, setError] = useState('');
   const [pedidos, setPedidos] = useState<PedidoLista[] | null>(null);
   const [filtro, setFiltro] = useState('');
   const [pedido, setPedido] = useState<Pedido | null>(null);
-  const [cargando, setCargando] = useState(!!proyectoInicial);
+  const [cargando, setCargando] = useState(proyectoInicial || archivo || plano ? (archivo ? 'Revisando el PDF…' : plano ? 'Trayendo el plano…' : 'Cargando pedido…') : '');
+  const [origen, setOrigen] = useState<Origen | null>(null);
+  const [oc, setOc] = useState<{ folio: string; archivo: File } | null>(null);
+  /** El plano con el que se abrió todavía no tiene partida */
+  const [porAsignar, setPorAsignar] = useState(false);
+  const [confirmarLectura, setConfirmarLectura] = useState<{ partida: Partida; archivo: File; mensaje: string } | null>(null);
+  const [decisiones, setDecisiones] = useState<Record<string, Decision>>({});
+  const [siguiente, setSiguiente] = useState<VistaSiguiente | null>(null);
   const [nombres, setNombres] = useState<Record<string, string>>({});
   const [planos, setPlanos] = useState<Record<string, string | null>>({});
   const [leyendo, setLeyendo] = useState<string | null>(null);
@@ -73,36 +103,114 @@ export function ExplosionDesdePlano({ proyectoInicial, onCerrar, onCreada }: { p
   const [vista, setVista] = useState<VistaPrevia | null>(null);
   const [calculando, setCalculando] = useState(false);
   const [creando, setCreando] = useState(false);
-  const [creada, setCreada] = useState<{ id: string; materiales: number; avisos: string[] } | null>(null);
+  const [creada, setCreada] = useState<{ id: string; revision: number; materiales: number; avisos: string[] } | null>(null);
   const ocupado = !!leyendo || creando;
 
-  const abrirPedido = useCallback(async (id: string) => {
-    setCargando(true);
+  const subirPlano = useCallback(async (ped: Pedido, p: Partida, pdf: File, decision?: 'guardado' | 'leer') => {
+    setLeyendo(p.id);
+    setError('');
+    setConfirmarLectura(null);
+    try {
+      const form = new FormData();
+      form.set('proyecto_id', ped.id);
+      form.set('partida_id', p.id);
+      form.set('plano', pdf);
+      if (decision) form.set('decision', decision);
+      const d = await pedir<{ clave: string; origen: 'guardado' | 'ia'; advertencias: string[] }>(`${RUTA}/leer`, { method: 'POST', body: form });
+      setNombres(n => ({ ...n, [d.clave]: n[d.clave] || p.descripcion }));
+      // Las partidas con esa misma clave usan el plano recién leído
+      setPlanos(a => ({ ...a, ...Object.fromEntries(ped.partidas.filter(x => x.id === p.id || x.clavePlano === d.clave).map(x => [x.id, d.clave])) }));
+      setNotas(n => ({ ...n, [p.id]: [d.origen === 'ia' ? 'Plano leído.' : '', ...d.advertencias].filter(Boolean).join(' ') }));
+    } catch (e) {
+      if (e instanceof ErrorApi && e.datos?.confirmar === 'leer') setConfirmarLectura({ partida: p, archivo: pdf, mensaje: e.message });
+      else setError(`${p.clave || p.descripcion}: ${mensajeDe(e)}`);
+    } finally {
+      setLeyendo(null);
+    }
+  }, []);
+
+  /** Pone el plano con el que se abrió el asistente en una partida */
+  const asignar = useCallback((ped: Pedido, p: Partida, o: Origen) => {
+    setPorAsignar(false);
+    if (o.despiece) {
+      const clave = o.despiece;
+      setNombres(n => ({ ...n, [clave]: n[clave] || o.nombre }));
+      setPlanos(a => ({ ...a, ...Object.fromEntries(ped.partidas.filter(x => x.id === p.id || x.clavePlano === clave).map(x => [x.id, clave])) }));
+    } else if (o.archivo) void subirPlano(ped, p, o.archivo);
+  }, [subirPlano]);
+
+  const abrirPedido = useCallback(async (id: string, o: Origen | null) => {
+    setCargando('Cargando pedido…');
     setError('');
     try {
-      const d = await pedir<{ pedido: Pedido; planos: Plano[]; parametros: Record<string, string> }>(`${RUTA}?proyecto_id=${id}`);
+      const d = await pedir<{ pedido: Pedido; previa: Partial<Solicitud> | null; planos: Plano[]; parametros: Record<string, string> }>(`${RUTA}?proyecto_id=${id}`);
       const guardados = new Map(d.planos.map(p => [p.clave, p.descripcion ?? '']));
+      const previa = d.previa;
       setPedido(d.pedido);
       setNombres(Object.fromEntries(guardados));
-      // La partida cuya clave ya tiene despiece queda elegida
-      setPlanos(Object.fromEntries(d.pedido.partidas.map(p => [p.id, guardados.has(p.clavePlano) ? p.clavePlano : null])));
-      setMermas({ lamina: aPorciento(d.parametros.merma_lamina), inox: aPorciento(d.parametros.merma_inox), tubo: aPorciento(d.parametros.merma_tubo), madera: aPorciento(d.parametros.merma_madera) });
-      setNotas({}); setElecciones({}); setEdiciones({}); setMedidas({}); setAgregados([]); setVista(null);
+      // Con una REV generada desde plano se sigue desde ahí. Sin explosión: la partida cuya clave ya tiene despiece
+      // queda elegida. Con una REV del ingeniero: solo los planos que se arrastren o se elijan.
+      setPlanos(Object.fromEntries(d.pedido.partidas.map(p => [p.id, previa ? previa.planos?.[p.id] ?? null : !d.pedido.ultima && guardados.has(p.clavePlano) ? p.clavePlano : null])));
+      const m = (k: Merma) => aPorciento(previa?.mermas?.[k] || d.parametros[`merma_${k}`]);
+      setMermas({ lamina: m('lamina'), inox: m('inox'), tubo: m('tubo'), madera: m('madera') });
+      setModo(previa?.modo ?? 'completa');
+      setElecciones(previa?.elecciones ?? {}); setEdiciones(previa?.ediciones ?? {}); setMedidas(previa?.medidas ?? {}); setAgregados(previa?.agregados ?? []); setDecisiones(previa?.decisiones ?? {});
+      setNotas({}); setVista(null); setSiguiente(null); setConfirmarLectura(null);
       setPaso(1);
+      if (o && (o.archivo || o.despiece)) {
+        // Las claves vienen con la del nombre del archivo primero
+        const suya = o.claves.map(c => d.pedido.partidas.find(p => p.clavePlano === c)).find(Boolean);
+        const unica = suya ?? (d.pedido.partidas.length === 1 ? d.pedido.partidas[0] : null);
+        if (unica) asignar(d.pedido, unica, o);
+        else setPorAsignar(true);
+      }
     } catch (e) {
       setError(mensajeDe(e));
       setPaso(0);
     } finally {
-      setCargando(false);
+      setCargando('');
     }
-  }, []);
+  }, [asignar]);
 
+  // Al abrir: qué es el PDF (o el plano del Catálogo) y, si ya se sabe el pedido, se carga
   useEffect(() => {
     let vigente = true;
-    pedir<{ pedidos: PedidoLista[] }>(RUTA).then(d => { if (vigente) setPedidos(d.pedidos); }).catch(e => { if (vigente) setError(mensajeDe(e)); });
-    const t = proyectoInicial ? setTimeout(() => { if (vigente) void abrirPedido(proyectoInicial); }, 0) : undefined;
+    const arrancar = async () => {
+      let o: Origen | null = null;
+      try {
+        if (archivo) {
+          const form = new FormData();
+          form.set('plano', archivo);
+          const d = await pedir<{ oc: { folio: string } | null; claves: string[]; sugeridos: Sugerido[] }>(`${RUTA}/identificar`, { method: 'POST', body: form });
+          if (!vigente) return;
+          if (d.oc) { setOc({ folio: d.oc.folio, archivo }); setCargando(''); return; }
+          o = { nombre: archivo.name, claves: d.claves, sugeridos: d.sugeridos, archivo, despiece: null };
+        } else if (plano) {
+          const d = await pedir<{ sugeridos: Sugerido[] }>(`${RUTA}?sugerir=${encodeURIComponent(plano.clave ?? '')}`);
+          let pdf: File | null = null;
+          if (!plano.conDespiece) {
+            const r = await fetch(`/api/ver-plano?fileId=${encodeURIComponent(plano.fileId)}&download=1`);
+            if (!r.ok || !r.headers.get('Content-Type')?.includes('pdf')) throw new Error('No se pudo bajar el plano de Drive.');
+            pdf = new File([await r.blob()], /\.pdf$/i.test(plano.nombre) ? plano.nombre : `${plano.nombre}.pdf`, { type: 'application/pdf' });
+          }
+          if (!vigente) return;
+          o = { nombre: plano.nombre, claves: plano.clave ? [plano.clave] : [], sugeridos: d.sugeridos, archivo: pdf, despiece: plano.conDespiece ? plano.clave : null };
+        }
+      } catch (e) {
+        if (vigente) { setError(mensajeDe(e)); setCargando(''); }
+        return;
+      }
+      if (!vigente) return;
+      setOrigen(o);
+      if (proyectoInicial) await abrirPedido(proyectoInicial, o);
+      else setCargando('');
+    };
+    const t = setTimeout(() => {
+      void arrancar();
+      pedir<{ pedidos: PedidoLista[] }>(RUTA).then(d => { if (vigente) setPedidos(d.pedidos); }).catch(e => { if (vigente) setError(mensajeDe(e)); });
+    }, 0);
     return () => { vigente = false; clearTimeout(t); };
-  }, [proyectoInicial, abrirPedido]);
+  }, [proyectoInicial, archivo, plano, abrirPedido]);
 
   useEffect(() => {
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape' && !ocupado && !creada) onCerrar(); };
@@ -111,7 +219,7 @@ export function ExplosionDesdePlano({ proyectoInicial, onCerrar, onCreada }: { p
   }, [ocupado, creada, onCerrar]);
 
   const cuerpo = () => ({
-    proyecto_id: pedido?.id, modo, planos, elecciones, ediciones, medidas, agregados,
+    proyecto_id: pedido?.id, modo, planos, elecciones, ediciones, medidas, agregados, decisiones,
     mermas: Object.fromEntries(MERMAS.flatMap(m => { const f = aFraccion(mermas[m.id]); return f === undefined ? [] : [[m.id, f]]; })),
   });
   // Cada cambio vuelve a calcular en el servidor; un cambio nuevo cancela el cálculo anterior
@@ -122,8 +230,8 @@ export function ExplosionDesdePlano({ proyectoInicial, onCerrar, onCreada }: { p
     const corte = new AbortController();
     const t = setTimeout(() => {
       setCalculando(true);
-      pedir<{ vista: VistaPrevia }>(`${RUTA}/calcular`, { ...json(JSON.parse(firmaLista), corte.signal) })
-        .then(d => { setVista(d.vista); setError(''); })
+      pedir<{ vista: VistaPrevia; siguiente: VistaSiguiente | null }>(`${RUTA}/calcular`, { ...json(JSON.parse(firmaLista), corte.signal) })
+        .then(d => { setVista(d.vista); setSiguiente(d.siguiente); setError(''); })
         .catch(e => { if (!corte.signal.aborted) setError(mensajeDe(e)); })
         .finally(() => { if (!corte.signal.aborted) setCalculando(false); });
     }, 0);
@@ -132,34 +240,13 @@ export function ExplosionDesdePlano({ proyectoInicial, onCerrar, onCreada }: { p
   // La vista en pantalla corresponde a lo último que se eligió
   const alDia = !calculando && firma === firmaLista && !error;
 
-  const subirPlano = async (p: Partida, archivo: File) => {
-    if (!pedido || leyendo) return;
-    setLeyendo(p.id);
-    setError('');
-    try {
-      const form = new FormData();
-      form.set('proyecto_id', pedido.id);
-      form.set('partida_id', p.id);
-      form.set('plano', archivo);
-      const d = await pedir<{ clave: string; origen: 'guardado' | 'ia'; advertencias: string[] }>(`${RUTA}/leer`, { method: 'POST', body: form });
-      setNombres(n => ({ ...n, [d.clave]: n[d.clave] || p.descripcion }));
-      // Todas las partidas con esa misma clave usan el plano recién leído
-      setPlanos(a => ({ ...a, ...Object.fromEntries((pedido.partidas).filter(x => x.id === p.id || (x.clavePlano === d.clave && !a[x.id])).map(x => [x.id, d.clave])) }));
-      setNotas(n => ({ ...n, [p.id]: [d.origen === 'ia' ? 'Plano leído.' : '', ...d.advertencias].filter(Boolean).join(' ') }));
-    } catch (e) {
-      setError(`${p.clave || p.descripcion}: ${mensajeDe(e)}`);
-    } finally {
-      setLeyendo(null);
-    }
-  };
-
   const crear = async () => {
     if (creando) return;
     setCreando(true);
     setError('');
     try {
-      const d = await pedir<{ explosion_id: string; materiales: number; avisos: string[] }>(`${RUTA}/confirmar`, json(cuerpo()));
-      if (d.avisos.length) setCreada({ id: d.explosion_id, materiales: d.materiales, avisos: d.avisos });
+      const d = await pedir<{ explosion_id: string; revision: number; materiales: number; avisos: string[] }>(`${RUTA}/confirmar`, json({ ...cuerpo(), base_revision: siguiente?.base.id ?? null }));
+      if (d.avisos.length) setCreada({ id: d.explosion_id, revision: d.revision, materiales: d.materiales, avisos: d.avisos });
       else onCreada(d.explosion_id);
     } catch (e) {
       setError(mensajeDe(e));
@@ -170,7 +257,12 @@ export function ExplosionDesdePlano({ proyectoInicial, onCerrar, onCreada }: { p
 
   const conPlano = pedido?.partidas.filter(p => planos[p.id]).length ?? 0;
   const mermaMala = MERMAS.some(m => aFraccion(mermas[m.id]) === undefined);
-  const lista = (pedidos ?? []).filter(p => `${p.codigo} ${p.nombre}`.toLowerCase().includes(filtro.trim().toLowerCase()));
+  const sugeridos = new Map([...(origen?.sugeridos ?? [])].reverse().map(x => [x.proyecto_id, x]));
+  const ordenSugerido = (id: string) => { const i = origen?.sugeridos.findIndex(x => x.proyecto_id === id) ?? -1; return i < 0 ? 9999 : i; };
+  // Los que sugiere el plano van primero
+  const lista = (pedidos ?? []).filter(p => `${p.codigo} ${p.nombre}`.toLowerCase().includes(filtro.trim().toLowerCase()))
+    .sort((a, b) => ordenSugerido(a.id) - ordenSugerido(b.id));
+  const revNueva = etiquetaRev(siguiente?.numero ?? 0);
   const r = vista?.resumen;
 
   return (
@@ -191,20 +283,34 @@ export function ExplosionDesdePlano({ proyectoInicial, onCerrar, onCreada }: { p
 
         {creada ? (
           <div className="mt-5 space-y-3">
-            <p className="text-sm font-semibold text-emerald-300">REV-00 (borrador) creada con {creada.materiales} materiales.</p>
+            <p className="text-sm font-semibold text-emerald-300">{etiquetaRev(creada.revision)} (borrador) creada con {creada.materiales} materiales.</p>
             {creada.avisos.map(a => <p key={a} className="text-xs text-amber-300">{a}</p>)}
             <button type="button" className={PRINCIPAL} onClick={() => onCreada(creada.id)}>Abrir hoja de explosión</button>
           </div>
-        ) : cargando ? <p className="flex items-center justify-center gap-2 py-12 text-sm text-white/55"><Loader2 className="h-5 w-5 animate-spin" /> Cargando pedido…</p> : (
+        ) : oc ? (
+          <div className="mt-5 space-y-3">
+            <p className="text-sm text-white">Esto parece la <b>OC {oc.folio}</b>, no un plano. {onOc ? 'Súbela con "Subir OC (PDF)".' : 'Súbela en la hoja de su pedido, con "Subir OC (PDF)".'}</p>
+            <div className="flex flex-wrap gap-2">
+              {onOc && <button type="button" className={PRINCIPAL} onClick={() => { onOc(oc.archivo); onCerrar(); }}><Upload className="h-4 w-4" /> Subir OC {oc.folio}</button>}
+              <button type="button" className={SECUNDARIO} onClick={onCerrar}>Cerrar</button>
+            </div>
+          </div>
+        ) : cargando ? <p className="flex items-center justify-center gap-2 py-12 text-sm text-white/55"><Loader2 className="h-5 w-5 animate-spin" /> {cargando}</p> : (
           <div className="mt-4 space-y-4">
             {paso === 0 && (
               <>
-                <p className="text-xs text-white/60">Pedidos activos que todavía no tienen explosión.</p>
+                <p className="text-xs text-white/60">{origen ? <>¿De qué pedido es <b className="text-white">{origen.nombre}</b>?{sugeridos.size ? '' : ' Su clave no coincide con ninguna partida: elígelo.'}</> : 'Pedidos activos.'}</p>
                 <input value={filtro} onChange={e => setFiltro(e.target.value)} placeholder="Buscar pedido…" aria-label="Buscar pedido" className={CAMPO} />
-                {!pedidos ? !error && <p className="py-6 text-center text-sm text-white/50">Cargando…</p> : lista.length === 0 ? <p className="py-6 text-center text-sm text-white/50">{pedidos.length ? 'Ningún pedido coincide.' : 'Todos los pedidos activos ya tienen explosión.'}</p> : (
+                {!pedidos ? !error && <p className="py-6 text-center text-sm text-white/50">Cargando…</p> : lista.length === 0 ? <p className="py-6 text-center text-sm text-white/50">{pedidos.length ? 'Ningún pedido coincide.' : 'No hay pedidos activos.'}</p> : (
                   <ul className="max-h-[50vh] space-y-1.5 overflow-y-auto">
                     {lista.map(p => (
-                      <li key={p.id}><button type="button" onClick={() => void abrirPedido(p.id)} className="flex min-h-[44px] w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-left text-sm hover:bg-white/[0.08]"><b className="font-mono text-violet-300">{p.codigo}</b><span className="min-w-0 truncate text-white/75">{p.nombre}</span></button></li>
+                      <li key={p.id}>
+                        <button type="button" disabled={p.terminada} onClick={() => void abrirPedido(p.id, origen)} className={`flex min-h-[44px] w-full flex-wrap items-center gap-x-3 gap-y-0.5 rounded-xl border px-4 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-50 ${sugeridos.has(p.id) ? 'border-violet-400/60 bg-violet-500/15' : 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08]'}`}>
+                          <b className="font-mono text-violet-300">{p.codigo}</b><span className="min-w-0 flex-1 truncate text-white/75">{p.nombre}</span>
+                          <span className="text-[11px] text-white/55">{p.terminada ? 'Explosión terminada: da "Editar" en su hoja' : p.actual === null ? 'Sin explosión → se creará REV-00' : `Tiene ${etiquetaRev(p.actual)} → se creará ${etiquetaRev(p.actual + 1)}`}</span>
+                          {sugeridos.has(p.id) && <span className="w-full text-[11px] font-semibold text-violet-300">Sugerido por el plano: {sugeridos.get(p.id)!.clave} · {sugeridos.get(p.id)!.descripcion}</span>}
+                        </button>
+                      </li>
                     ))}
                   </ul>
                 )}
@@ -214,6 +320,26 @@ export function ExplosionDesdePlano({ proyectoInicial, onCerrar, onCreada }: { p
             {paso === 1 && pedido && (
               <>
                 <p className="text-xs text-white/60">Qué plano le toca a cada partida. Los que ya tienen despiece se usan sin volver a leerlos; una partida sin plano no suma materiales.</p>
+                {pedido.ultima && <p className="rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-300">{pedido.codigo} tiene {etiquetaRev(pedido.ultima.numero)}{pedido.ultima.borrador ? ' (borrador): se cerrará y' : ':'} lo del plano entra como <b>{etiquetaRev(pedido.ultima.numero + 1)}</b>. Solo cambia lo de las partidas con plano.</p>}
+                {porAsignar && origen && (
+                  <label className="block rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2.5 text-xs font-semibold text-amber-300">¿A qué partida corresponde {origen.nombre}?
+                    <select value="" onChange={e => { const p = pedido.partidas.find(x => x.id === e.target.value); if (p) asignar(pedido, p, origen); }} className={`${CAMPO} mt-1.5 [&>option]:bg-white [&>option]:text-black`}>
+                      <option value="">Elegir partida…</option>
+                      {pedido.partidas.map(p => <option key={p.id} value={p.id}>{p.clave} · {p.descripcion.slice(0, 70)} ({p.cantidad})</option>)}
+                    </select>
+                  </label>
+                )}
+                {confirmarLectura && (
+                  <div role="alert" className="space-y-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-300">
+                    <p className="font-semibold">{confirmarLectura.mensaje}</p>
+                    <p>Leer el PDF usa IA y reemplaza el despiece guardado de esa clave (también en Despiece y en la Matriz de Corte).</p>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className={SECUNDARIO} onClick={() => void subirPlano(pedido, confirmarLectura.partida, confirmarLectura.archivo, 'guardado')}>Usar el guardado</button>
+                      <button type="button" className={SECUNDARIO} onClick={() => void subirPlano(pedido, confirmarLectura.partida, confirmarLectura.archivo, 'leer')}>Leer este PDF</button>
+                      <button type="button" className={SECUNDARIO} onClick={() => setConfirmarLectura(null)}>Cancelar</button>
+                    </div>
+                  </div>
+                )}
                 {pedido.partidas.length === 0 && <p className="text-sm text-amber-300">Este pedido no tiene partidas.</p>}
                 <ul className="space-y-2">
                   {pedido.partidas.map(p => (
@@ -226,13 +352,13 @@ export function ExplosionDesdePlano({ proyectoInicial, onCerrar, onCreada }: { p
                       leyendo={leyendo === p.id}
                       bloqueada={!!leyendo}
                       onElegir={plano => { setPlanos(a => ({ ...a, [p.id]: plano?.clave ?? null })); if (plano) setNombres(n => ({ ...n, [plano.clave]: plano.descripcion ?? '' })); }}
-                      onArchivo={f => void subirPlano(p, f)}
+                      onArchivo={f => { if (!leyendo) void subirPlano(pedido, p, f); }}
                     />
                   ))}
                 </ul>
                 <Pie>
                   <button type="button" className={SECUNDARIO} disabled={!!leyendo} onClick={() => { setPedido(null); setPaso(0); }}>Cambiar pedido</button>
-                  <button type="button" className={PRINCIPAL} disabled={!conPlano || !!leyendo} onClick={() => setPaso(2)}>Continuar ({conPlano} de {pedido.partidas.length} con plano)</button>
+                  <button type="button" className={PRINCIPAL} disabled={!conPlano || !!leyendo || !!confirmarLectura} onClick={() => setPaso(2)}>Continuar ({conPlano} de {pedido.partidas.length} con plano)</button>
                 </Pie>
               </>
             )}
@@ -277,6 +403,10 @@ export function ExplosionDesdePlano({ proyectoInicial, onCerrar, onCreada }: { p
                         {!alDia && !error && <Loader2 className="h-4 w-4 animate-spin text-white/50" aria-label="Calculando" />}
                       </p>
                     )}
+                    {siguiente && <CambiosRev s={siguiente} onDecidir={d => setDecisiones(x => ({ ...x, ...d }))} />}
+                    <details open={!siguiente || !!r?.rojos} className="group">
+                      <summary className={`cursor-pointer py-1 text-xs font-bold text-white/70 ${siguiente ? '' : 'hidden'}`}>Materiales que calcula el plano ({vista.renglones.length})</summary>
+                      <div className="space-y-2 pt-1">
                     <ul className="space-y-2">
                       {[...vista.renglones].sort((a, b) => Number(b.confianza === 'rojo') - Number(a.confianza === 'rojo')).map(x => (
                         <Renglon
@@ -295,14 +425,16 @@ export function ExplosionDesdePlano({ proyectoInicial, onCerrar, onCreada }: { p
                       <p key={q.id} className="flex flex-wrap items-center gap-2 text-xs text-white/45"><span className="line-through">{q.texto}</span><button type="button" className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-violet-300" onClick={() => setEdiciones(a => ({ ...a, [q.id]: { ...a[q.id], quitar: false } }))}><Undo2 className="h-3.5 w-3.5" /> Regresar</button></p>
                     ))}
                     <Agregar onAgregar={m => setAgregados(a => [...a, m])} />
-                    {vista.sinPlano.length > 0 && <Aviso titulo={`Partidas sin plano (${vista.sinPlano.length}): no suman materiales`} lineas={vista.sinPlano.map(p => [p.clave, p.descripcion].filter(Boolean).join(' · '))} />}
+                      </div>
+                    </details>
+                    {!siguiente && vista.sinPlano.length > 0 && <Aviso titulo={`Partidas sin plano (${vista.sinPlano.length}): no suman materiales`} lineas={vista.sinPlano.map(p => [p.clave, p.descripcion].filter(Boolean).join(' · '))} />}
                     {vista.delCliente.length > 0 && <Aviso titulo={`Suministrado por el cliente (${vista.delCliente.length}): no se incluye`} lineas={vista.delCliente} />}
                   </>
                 )}
                 <Pie>
                   <button type="button" className={SECUNDARIO} disabled={creando} onClick={() => setPaso(2)}>Atrás</button>
-                  <button type="button" className={PRINCIPAL} disabled={!vista || !alDia || creando || !r?.materiales || r.rojos > 0} onClick={() => void crear()}>
-                    {creando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bomb className="h-4 w-4" />} {r?.rojos ? `Resuelve ${r.rojos} rojo${r.rojos === 1 ? '' : 's'} para crear` : 'Crear REV-00 (borrador)'}
+                  <button type="button" className={PRINCIPAL} disabled={!vista || !alDia || creando || (!siguiente && !r?.materiales) || !!r?.rojos || !!siguiente?.sinCambios} onClick={() => void crear()}>
+                    {creando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bomb className="h-4 w-4" />} {r?.rojos ? `Resuelve ${r.rojos} rojo${r.rojos === 1 ? '' : 's'} para crear` : siguiente?.sinCambios ? `El plano no cambia nada respecto a ${etiquetaRev(siguiente.base.numero)}` : `Crear ${revNueva} (borrador)`}
                   </button>
                 </Pie>
               </>
@@ -323,6 +455,56 @@ const Aviso = ({ titulo, lineas }: { titulo: string; lineas: string[] }) => (
     <ul className="mt-1.5 list-inside list-disc space-y-0.5">{lineas.map((l, i) => <li key={`${i}-${l}`}>{l}</li>)}</ul>
   </details>
 );
+
+/* ═══ Siguiente revisión: qué cambia ═══ */
+
+const CAMBIO: Record<Cambio['tipo'], { texto: string; css: string; signo: string }> = {
+  agregado: { texto: 'Agregado', css: 'border-sky-400/50 bg-sky-500/15 text-sky-300', signo: '+' },
+  cambio: { texto: 'Cambió', css: 'border-pink-400/50 bg-pink-500/15 text-pink-300', signo: '~' },
+  quitado: { texto: 'Quitado', css: 'border-red-500/60 bg-red-500/15 text-red-300', signo: '−' },
+  decidir: { texto: 'Por decidir', css: 'border-amber-400/50 bg-amber-500/10 text-amber-300', signo: '?' },
+};
+
+function CambiosRev({ s, onDecidir }: { s: VistaSiguiente; onDecidir: (d: Record<string, Decision>) => void }) {
+  const r = s.resumen, n = (c: number, uno: string, varios: string) => `${c} ${c === 1 ? uno : varios}`;
+  // Claves que puso el ingeniero: las que el admin puede decidir
+  const decidibles = s.cambios.filter(c => c.decision !== null);
+  const todas = (d: Decision) => onDecidir(Object.fromEntries(decidibles.map(c => [c.clave.trim().toUpperCase(), d])));
+  return (
+    <section className="space-y-2 rounded-2xl border border-white/15 bg-white/[0.03] p-3" aria-label={`Cambios de ${etiquetaRev(s.numero)}`}>
+      <p className="text-sm font-bold text-white" role="status">
+        {s.sinCambios ? `El plano no cambia nada respecto a ${etiquetaRev(s.base.numero)}` : `${etiquetaRev(s.numero)}: ${n(r.agregados, 'agregado', 'agregados')} · ${n(r.cambiaron, 'cambió', 'cambiaron')} · ${n(r.quitados, 'quitado', 'quitados')} · ${n(r.avisos, 'aviso', 'avisos')}`}
+        {r.porDecidir > 0 && <span className="text-amber-300"> · {r.porDecidir} por decidir (se dejan como están)</span>}
+      </p>
+      {s.base.borrador && !s.sinCambios && <p className="text-xs text-sky-300">{etiquetaRev(s.base.numero)} está en borrador: al crear {etiquetaRev(s.numero)} se cierra.</p>}
+      {decidibles.length > 1 && (
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" className={SECUNDARIO} onClick={() => todas('dejar')}>Dejar todas las del ingeniero</button>
+          <button type="button" className={SECUNDARIO} onClick={() => todas('plano')}>Usar la del plano en todas</button>
+          <button type="button" className={SECUNDARIO} onClick={() => todas('sumar')}>Sumar en todas</button>
+        </div>
+      )}
+      <ul className="max-h-[45vh] space-y-1.5 overflow-y-auto">
+        {s.cambios.map(c => (
+          <li key={`${c.tipo}-${c.clave}`} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-2 ${CAMBIO[c.tipo].css}`}>
+            <span className="text-[10px] font-bold uppercase">{CAMBIO[c.tipo].signo} {CAMBIO[c.tipo].texto}</span>
+            <span className={`min-w-0 flex-1 text-xs text-white ${c.tipo === 'quitado' ? 'line-through' : ''}`}><b className="font-mono">{c.clave}</b> {c.descripcion}</span>
+            <b className="font-mono text-xs tabular-nums text-white">{c.antes !== null && c.despues !== null && c.antes !== c.despues ? `${c.antes} → ${c.despues}` : c.despues ?? c.antes} <span className="font-sans font-normal text-white/60">{c.unidad}</span></b>
+            {c.decision && (
+              <select aria-label={`Qué hacer con ${c.clave}`} value={c.decision} onChange={e => onDecidir({ [c.clave.trim().toUpperCase()]: e.target.value as Decision })} className={`${CAMPO} !w-auto [&>option]:bg-white [&>option]:text-black`}>
+                <option value="dejar">Dejar la del ingeniero ({c.antes})</option>
+                <option value="plano">Usar la del plano ({c.plano})</option>
+                <option value="sumar">Sumar el plano (+{c.plano})</option>
+              </select>
+            )}
+            {c.nota && <span className="w-full text-[11px]">{c.nota}</span>}
+          </li>
+        ))}
+      </ul>
+      {s.avisos.length > 0 && <Aviso titulo={`Avisos (${s.avisos.length})`} lineas={s.avisos} />}
+    </section>
+  );
+}
 
 /* ═══ Paso 2 ═══ */
 

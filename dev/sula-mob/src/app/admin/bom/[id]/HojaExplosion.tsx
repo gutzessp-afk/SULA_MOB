@@ -235,8 +235,8 @@ interface Props {
   completa?: boolean;
   /** Avisa qué revisión se está viendo (la página de madera la usa para sus botones de descarga) */
   onVista?: (vista: { id: string; numero: number; estado: Revision['estado'] } | null) => void;
-  /** Solo admin: abre el asistente "Generar desde plano" (hoja sin revisiones) */
-  onDesdePlano?: () => void;
+  /** Solo admin: abre el asistente "Generar desde plano", con el PDF si se arrastró; `oc` sube el PDF si resulta ser una OC */
+  onDesdePlano?: (archivo?: File, oc?: (archivo: File) => void) => void;
 }
 
 /* ═══ Constantes y helpers ═══ */
@@ -1165,20 +1165,31 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
         if (puedeImportar) void importar(excel);
         else onAviso(soloCompras ? 'Aquí solo se suben órdenes de compra (PDF). El Excel de la explosión se sube en "Subir archivos".' : !permExcel ? 'Tu perfil no sube el Excel de la explosión.' : estado === 'completado' ? 'La explosión está terminada: da clic en "Editar" para subir otro Excel.' : 'Resuelve el Estatus de Explosión antes de subir el Excel.');
       } else if (pdfs.length) {
-        if (permOc) void subirOrdenes(pdfs);
+        // Hoja sin revisiones: todavía no hay dónde poner una OC, así que el PDF es el plano
+        if (!ultima && onDesdePlano) recibirActualizacion(pdfs);
+        else if (permOc) void subirOrdenes(pdfs);
         else onAviso('Tu perfil no sube órdenes de compra.');
       }
       else onAviso('Suelta un Excel (.xlsx) de explosión o PDF de órdenes de compra.');
     },
   } : {};
 
+  /** Excel o PDF del plano: en la franja y en la hoja sin revisiones (los PDF se revisan antes: si es OC se avisa) */
+  const recibirActualizacion = (archivos: File[]) => {
+    const excel = archivos.find(f => /\.xlsx$/i.test(f.name));
+    const pdf = archivos.find(f => /\.pdf$/i.test(f.name));
+    if (excel) void importar(excel);
+    else if (pdf && onDesdePlano) onDesdePlano(pdf, f => void subirOrdenes([f]));
+    else onAviso(onDesdePlano ? 'Suelta el Excel (.xlsx) del ingeniero o el PDF del plano.' : 'Suelta un Excel (.xlsx) de explosión.');
+  };
+
   const inputOculto = (
     <input
       ref={inputArchivo}
       type="file"
-      accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      accept={`.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet${onDesdePlano ? ',.pdf,application/pdf' : ''}`}
       className="hidden"
-      onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importar(f, modoImport.current); }}
+      onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; if (onDesdePlano && modoImport.current === 'siguiente') recibirActualizacion([f]); else void importar(f, modoImport.current); }}
     />
   );
   const inputOcultoPdf = (
@@ -1229,7 +1240,7 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
           <div className={`flex flex-col items-center text-center gap-4 py-12 sm:py-16 px-4 rounded-2xl border-2 border-dashed transition-all ${arrastrando ? 'border-emerald-400 bg-emerald-500/10 scale-[1.01]' : 'border-white/15 bg-white/[0.02]'}`}>
             {importando ? <Loader2 className="w-12 h-12 text-emerald-400 animate-spin" /> : <Upload className={`w-12 h-12 ${arrastrando ? 'text-emerald-300' : 'text-white/35'}`} />}
             <div>
-              <p className="text-base sm:text-lg font-bold text-white">{importando ? 'Leyendo el Excel…' : arrastrando ? 'Suelta el archivo aquí' : 'Arrastra aquí el Excel de explosión'}</p>
+              <p className="text-base sm:text-lg font-bold text-white">{importando ? 'Leyendo el Excel…' : arrastrando ? 'Suelta el archivo aquí' : onDesdePlano ? 'Arrastra aquí el Excel de explosión o el PDF del plano' : 'Arrastra aquí el Excel de explosión'}</p>
               <p className="text-xs text-white/45 mt-1 break-all">EXPLOSION DE MATERIALES … REV-00.xlsx</p>
             </div>
             <div className="flex items-center gap-3 flex-wrap justify-center">
@@ -1237,7 +1248,7 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
                 <FileSpreadsheet className="w-4 h-4" /> Elegir archivo
               </button>
               {esAdminHoja && onDesdePlano && (
-                <button type="button" disabled={importando || trabajando} onClick={onDesdePlano} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold disabled:opacity-50">
+                <button type="button" disabled={importando || trabajando} onClick={() => onDesdePlano()} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold disabled:opacity-50">
                   <Bomb className="w-4 h-4" /> Generar desde plano
                 </button>
               )}
@@ -1943,9 +1954,12 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
 
         {/* Franja para subir la actualización del ingeniero (siguiente REV); también se puede soltar en toda la hoja */}
         {!soloCompras && esUltima && puedeImportar && ultima && (
-          <div className="px-3 sm:px-6 py-2 border-b border-slate-300 bg-sky-50/70 flex items-center gap-2 flex-wrap text-[12px] text-sky-900">
+          <div
+            onDrop={onDesdePlano ? e => { e.preventDefault(); e.stopPropagation(); contadorArrastre.current = 0; setArrastrando(false); recibirActualizacion(Array.from(e.dataTransfer.files ?? [])); } : undefined}
+            className="px-3 sm:px-6 py-2 border-b border-slate-300 bg-sky-50/70 flex items-center gap-2 flex-wrap text-[12px] text-sky-900"
+          >
             <Upload className="w-4 h-4 shrink-0" />
-            <span className="flex-1 min-w-[200px]">Arrastra aquí la actualización del ingeniero <b>(siguiente: {etiquetaRev(ultima.numero + 1)})</b></span>
+            <span className="flex-1 min-w-[200px]">{onDesdePlano ? 'Arrastra aquí el Excel del ingeniero o el PDF del plano' : 'Arrastra aquí la actualización del ingeniero'} <b>(siguiente: {etiquetaRev(ultima.numero + 1)})</b></span>
             <button type="button" disabled={importando} onClick={() => elegirArchivo('siguiente')} className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-sky-600 bg-sky-600 text-white text-[11px] font-semibold hover:bg-sky-500 disabled:opacity-50">
               {importando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSpreadsheet className="w-3.5 h-3.5" />} Elegir archivo
             </button>

@@ -10,10 +10,12 @@
 
 import { z } from 'zod'
 import { estaCancelado } from '@/lib/entregas'
-import type { Supabase } from '@/lib/explosion-servidor'
+import { ultimaRevision, type RevisionFila, type Supabase } from '@/lib/explosion-servidor'
+import { lineaConContenido, type LineaRev } from '@/lib/explosion-revisiones'
 import { PARAMETROS_BASE, type Parametros, type PartidaPlano } from './calculo'
 import { normalizarMaterial, type MaterialCatalogo } from './claves'
-import type { EntradaVista } from './vista-previa'
+import { armarSiguiente, type Aplicado, type Siguiente } from './rev-siguiente'
+import type { EntradaVista, VistaPrevia } from './vista-previa'
 
 /** Error con mensaje para la pantalla */
 export class ErrorPlano extends Error {
@@ -36,6 +38,10 @@ export const SolicitudZ = z.object({
   ediciones: registro(z.object({ cantidad: Decimal.optional(), unidad: Texto(40).optional(), quitar: z.boolean().optional() })).default({}),
   medidas: registro(z.object({ largo: Decimal.optional(), ancho: Decimal.optional(), cantidad: Decimal.optional() })).default({}),
   agregados: z.array(z.object({ clave: Texto(60), descripcion: Texto(300), unidad: Texto(40), clasificacion: Texto(60), costo: Decimal, cantidad: Decimal })).max(100).default([]),
+  /** Siguiente REV: qué hacer con cada clave que puso el ingeniero */
+  decisiones: registro(z.enum(['dejar', 'plano', 'sumar'])).default({}),
+  /** Revisión contra la que se vio la vista previa (null = no había): si ya cambió, no se crea nada */
+  base_revision: z.uuid().nullish(),
 })
 export type Solicitud = z.infer<typeof SolicitudZ>
 
@@ -85,7 +91,18 @@ export async function leerAlias(sb: Supabase): Promise<Map<string, string>> {
   return new Map(filas.map(f => [f.texto_normal, f.clave]))
 }
 
-export interface PedidoPlano { id: string; codigo: string; nombre: string; partidas: { id: string; clave: string; descripcion: string; cantidad: number; clavePlano: string }[] }
+/** Lo que guarda encabezado.desde_plano para poder repetir el cálculo. No sale en GET /api/bom/revisiones (trae costos) */
+export interface MemoriaPlano {
+  por: string
+  modo: string
+  sugeridas: Record<string, string>
+  solicitud?: Omit<Solicitud, 'proyecto_id' | 'base_revision'>
+  /** Material del plano → clave que se usó sin que nadie la eligiera */
+  claves?: Record<string, string>
+  aplicado?: Aplicado
+}
+
+export interface PedidoPlano { id: string; codigo: string; nombre: string; explosionId: string | null; ultima: RevisionFila | null; memoria: MemoriaPlano | null; partidas: { id: string; clave: string; descripcion: string; cantidad: number; clavePlano: string }[] }
 
 const CLAVE_SULA = /\d-\d-\d{4}-\d{3,4}/
 /**
@@ -100,17 +117,15 @@ export async function leerPedido(sb: Supabase, proyectoId: string): Promise<Pedi
   if (!p) throw new ErrorPlano('El pedido no existe.', 404)
   if (estaCancelado(p)) throw new ErrorPlano('El pedido está dado de baja.', 409)
   if ((Number(p.progreso) || 0) >= 100) throw new ErrorPlano('El pedido ya está terminado.', 409)
-  const { data: exp, error: errE } = await sb.from('bom_explosiones').select('id').eq('proyecto_id', proyectoId).maybeSingle()
+  const { data: exp, error: errE } = await sb.from('bom_explosiones').select('id, estado').eq('proyecto_id', proyectoId).maybeSingle()
   if (errE) throw new Error(errE.message)
-  if (exp) {
-    const { count, error: errR } = await sb.from('bom_revisiones').select('id', { count: 'exact', head: true }).eq('explosion_id', exp.id)
-    if (errR) throw new Error(errR.message)
-    if (count) throw new ErrorPlano('Este pedido ya tiene explosión: solo se genera desde plano cuando no hay ninguna revisión.', 409)
-  }
+  if (exp?.estado === 'completado') throw new ErrorPlano(`La explosión de ${p.codigo} está terminada: da clic en "Editar" en su hoja antes de generar desde plano.`, 409)
+  const ultima = exp ? await ultimaRevision(sb, exp.id) : null
   const { data: partidas, error: errP } = await sb.from('partidas').select('id, clave, descripcion, cantidad').eq('proyecto_id', proyectoId).order('orden', { ascending: true })
   if (errP) throw new Error(errP.message)
   return {
-    id: p.id, codigo: p.codigo, nombre: p.nombre,
+    id: p.id, codigo: p.codigo, nombre: p.nombre, explosionId: exp?.id ?? null, ultima,
+    memoria: ((ultima?.encabezado as { desde_plano?: MemoriaPlano } | undefined)?.desde_plano) ?? null,
     partidas: (partidas ?? []).map(x => ({ id: x.id, clave: x.clave ?? '', descripcion: x.descripcion ?? '', cantidad: Number(x.cantidad) || 0, clavePlano: claveDePlano(p.codigo, x.clave ?? '') })),
   }
 }
@@ -137,9 +152,57 @@ export async function armarEntrada(sb: Supabase, s: Solicitud): Promise<{ pedido
     entrada: {
       partidas, catalogo, alias, parametros, modo: s.modo,
       mermas: { lamina: merma(s.mermas.lamina, 'merma_lamina'), inox: merma(s.mermas.inox, 'merma_inox'), tubo: merma(s.mermas.tubo, 'merma_tubo'), madera: merma(s.mermas.madera, 'merma_madera') },
+      previas: pedido.memoria?.claves ?? {},
       elecciones: s.elecciones, ediciones: s.ediciones, medidas: s.medidas, agregados: s.agregados,
     },
   }
+}
+
+/** La siguiente REV contra la actual; null si el pedido no tiene revisiones (se crea REV-00) */
+export async function calcularSiguiente(sb: Supabase, pedido: PedidoPlano, vista: VistaPrevia, s: Solicitud): Promise<{ siguiente: Siguiente; lineas: LineaRev[] } | null> {
+  if (!pedido.ultima) return null
+  const lineas = (await todas<LineaRev>((a, b) => sb.from('bom_revision_lineas').select('*').eq('revision_id', pedido.ultima!.id).order('orden').order('id').range(a, b))).filter(lineaConContenido)
+  const siguiente = armarSiguiente({
+    lineas,
+    materiales: vista.renglones.flatMap(r => (r.clave && r.cantidad ? [{ clave: r.clave, descripcion: r.descripcion, unidad: r.unidad, clasificacion: r.clasificacion, moneda: r.moneda, costo: r.costo, cantidad: r.cantidad, sugerida: r.confianza === 'ambar' }] : [])),
+    aplicado: pedido.memoria?.aplicado ?? {},
+    cubreTodo: pedido.partidas.length > 0 && pedido.partidas.every(p => s.planos[p.id]),
+    decisiones: s.decisiones,
+  })
+  return { siguiente, lineas }
+}
+
+/** Lo que se guarda en encabezado.desde_plano al crear la revisión */
+export function memoriaDe(s: Solicitud, vista: VistaPrevia, por: string, sugeridas: Record<string, string>, aplicado: Aplicado): MemoriaPlano {
+  const { proyecto_id: _p, base_revision: _b, ...solicitud } = s // eslint-disable-line @typescript-eslint/no-unused-vars
+  return {
+    por, modo: s.modo, sugeridas, solicitud, aplicado,
+    claves: Object.fromEntries(vista.renglones.flatMap(r => r.grupos.filter(g => !s.elecciones[g]).map(g => [g, r.clave]))),
+  }
+}
+
+export interface Sugerido { proyecto_id: string; codigo: string; nombre: string; partida_id: string; clave: string; descripcion: string; cantidad: number }
+
+/** Partidas de pedidos activos con alguna de estas claves (en el orden de las claves) */
+export async function pedidosConClave(sb: Supabase, claves: string[]): Promise<Sugerido[]> {
+  if (!claves.length) return []
+  const { data: proyectos, error } = await sb.from('proyectos').select('id, codigo, nombre, referencia_sucursal, progreso, estados:estado_id ( nombre )')
+  if (error) throw new Error(error.message)
+  const activos = new Map((proyectos ?? []).filter(p => (Number(p.progreso) || 0) < 100 && !estaCancelado(p)).map(p => [p.id, p]))
+  const partidas = await todas<{ id: string; proyecto_id: string; clave: string | null; descripcion: string | null; cantidad: number }>((a, b) => sb.from('partidas').select('id, proyecto_id, clave, descripcion, cantidad').order('id').range(a, b))
+  const orden = new Map(claves.map((c, i) => [c, i]))
+  return partidas.flatMap(p => {
+    const clave = CLAVE_SULA.exec(p.clave ?? '')?.[0], proy = activos.get(p.proyecto_id)
+    return clave && proy && orden.has(clave)
+      ? [{ proyecto_id: proy.id, codigo: proy.codigo, nombre: proy.referencia_sucursal || proy.nombre, partida_id: p.id, clave, descripcion: p.descripcion ?? '', cantidad: Number(p.cantidad) || 0 }] : []
+  }).sort((a, b) => orden.get(a.clave)! - orden.get(b.clave)! || b.codigo.localeCompare(a.codigo))
+}
+
+/** Claves SULA de un texto, sin repetir, de la más a la menos frecuente */
+export function clavesDeTexto(texto: string): string[] {
+  const n = new Map<string, number>()
+  for (const m of texto.matchAll(/(?<!\d)\d-\d-\d{4}-\d{3,4}(?!\d)/g)) n.set(m[0], (n.get(m[0]) ?? 0) + 1)
+  return [...n].sort((a, b) => b[1] - a[1]).map(([c]) => c)
 }
 
 /** Guarda los alias; devuelve el error o null */

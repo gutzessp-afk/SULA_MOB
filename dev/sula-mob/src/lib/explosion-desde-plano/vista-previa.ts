@@ -24,6 +24,8 @@ export interface EntradaVista {
   parametros: Parametros
   modo: Modo
   mermas: Mermas
+  /** id del grupo → clave con la que quedó en la revisión anterior (para que el mismo plano dé lo mismo) */
+  previas?: Record<string, string>
   /** id del grupo (material del plano) → clave que eligió el admin */
   elecciones: Record<string, Eleccion>
   /** id del renglón → cantidad o unidad a mano, o quitado */
@@ -86,6 +88,8 @@ export function calcularVista(e: EntradaVista): VistaPrevia {
     let material = b.clave ? porClave.get(b.clave) ?? null : null
     let confianza = b.confianza
     let motivo: RenglonVista['motivo'] = b.motivo
+    const previa = e.previas?.[g.id] ? porClave.get(e.previas[g.id]) : undefined
+    if (previa && (b.motivo === 'parecida' || b.motivo === 'ninguna')) { material = previa; confianza = 'ambar'; motivo = 'parecida' }
     if (elegida?.clave.trim()) {
       const clave = elegida.clave.trim()
       material = porClave.get(clave) ?? {

@@ -133,7 +133,7 @@ export function EspacioBom({ perfil }: { perfil: 'admin' | 'madera' }) {
   // Cambia al reiniciar para que la hoja de explosión se vuelva a montar vacía
   const [versionHoja, setVersionHoja] = useState(0);
   const [hoja, setHoja] = useState<ResumenHoja | null>(null);
-  const [desdePlano, setDesdePlano] = useState(false);
+  const [desdePlano, setDesdePlano] = useState<{ archivo?: File; oc?: (archivo: File) => void } | null>(null);
 
   const estadoRef = useRef<Explosion['estado'] | null>(null);
   const iniciando = useRef<Promise<boolean> | null>(null);
@@ -588,13 +588,15 @@ export function EspacioBom({ perfil }: { perfil: 'admin' | 'madera' }) {
         perfil={perfil}
         completa={!esAdmin}
         filtroInicial={esAdmin ? undefined : 'Madera'}
-        onDesdePlano={esAdmin && data.proyecto_id ? () => setDesdePlano(true) : undefined}
+        onDesdePlano={esAdmin && data.proyecto_id ? (archivo, oc) => setDesdePlano({ archivo, oc }) : undefined}
       />
       {desdePlano && data.proyecto_id && (
         <ExplosionDesdePlano
           proyectoInicial={data.proyecto_id}
-          onCerrar={() => setDesdePlano(false)}
-          onCreada={() => { setDesdePlano(false); setVersionHoja(v => v + 1); void cargar(); }}
+          archivo={desdePlano.archivo}
+          onOc={desdePlano.oc}
+          onCerrar={() => setDesdePlano(null)}
+          onCreada={() => { setDesdePlano(null); setVersionHoja(v => v + 1); void cargar(); }}
         />
       )}
     </div>

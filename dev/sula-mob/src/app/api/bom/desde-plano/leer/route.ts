@@ -1,7 +1,8 @@
 /**
- * POST /api/bom/desde-plano/leer — multipart { proyecto_id, partida_id, plano (PDF) }
+ * POST /api/bom/desde-plano/leer — multipart { proyecto_id, partida_id, plano (PDF), decision? }
  * Lee el plano de una partida con el flujo de Despiece (analizar-plano, sin cambios) y responde
- * { clave, origen: 'guardado' | 'ia', advertencias }. Si la clave ya tiene despiece no llama a la IA.
+ * { clave, origen: 'guardado' | 'ia', advertencias }. Si la clave ya tiene despiece y no se sabe si es el mismo PDF:
+ * 409 { confirmar: 'leer' } y la página manda decision = 'guardado' | 'leer'.
  * Solo admin (los demás, 403). Límites y registro: src/lib/explosion-desde-plano/leer-plano.ts
  *
  * RUTA: src/app/api/bom/desde-plano/leer/route.ts
@@ -10,7 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { esAdmin, supabaseServidor } from '@/lib/admin-api'
 import { errorJson } from '@/lib/explosion-servidor'
-import { leerPlano } from '@/lib/explosion-desde-plano/leer-plano'
+import { ErrorConfirmarLectura, leerPlano } from '@/lib/explosion-desde-plano/leer-plano'
 import { leerPedido, respuestaError } from '@/lib/explosion-desde-plano/servidor'
 import { obtenerUsuarioDeSesion } from '@/lib/registrar-actividad'
 
@@ -29,9 +30,11 @@ export async function POST(request: NextRequest) {
     const partida = (await leerPedido(sb, proyecto)).partidas.find(p => p.id === form?.get('partida_id'))
     if (!partida) return errorJson('La partida no es de este pedido.', 400)
     const usuario = await obtenerUsuarioDeSesion()
-    const lectura = await leerPlano(sb, { archivo, clave: partida.clavePlano, descripcion: partida.descripcion, usuario, url: request.url, signal: request.signal })
+    const decision = form?.get('decision')
+    const lectura = await leerPlano(sb, { archivo, decision: decision === 'leer' || decision === 'guardado' ? decision : null, clave: partida.clavePlano, descripcion: partida.descripcion, usuario, url: request.url, signal: request.signal })
     return NextResponse.json(lectura)
   } catch (e) {
+    if (e instanceof ErrorConfirmarLectura) return NextResponse.json({ error: e.message, confirmar: 'leer' }, { status: 409 })
     return respuestaError(e, 'leer')
   }
 }

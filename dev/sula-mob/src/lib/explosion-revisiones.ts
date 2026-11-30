@@ -28,7 +28,7 @@ export interface EncabezadoRev {
   orden_produccion: string
   usuario: string
   /** Solo en la REV-00 generada desde plano: quién y qué renglones llevan clave sugerida (id → clave) */
-  desde_plano?: { por: string; modo: string; sugeridas: Record<string, string> }
+  desde_plano?: { por: string; modo: string; sugeridas: Record<string, string> } & Record<string, unknown>
 }
 
 export interface LineaRev {
