@@ -43,6 +43,14 @@ export interface ArchivoDrive {
   modificado: string
 }
 
+export interface CarpetaDrive {
+  id: string
+  nombre: string
+  /** Ruta dentro de PLANOS, ej. "KFC/SILLAS" */
+  ruta: string
+  padreId: string
+}
+
 function credenciales(): Credenciales {
   // También sirven por separado: GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_PRIVATE_KEY (campos client_email y private_key del JSON)
   const correo = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim()
@@ -145,9 +153,10 @@ async function drive(ruta: string, params: Record<string, string>): Promise<Resp
 
 /* ── Listar ── */
 
-/** Todos los PDF de la carpeta y sus subcarpetas, con la ruta de carpetas de cada uno */
-export async function listarPDFs(carpetaId: string): Promise<ArchivoDrive[]> {
+/** Todos los PDF de la carpeta y sus subcarpetas (con la ruta de cada uno) y las carpetas */
+async function recorrer(carpetaId: string): Promise<{ archivos: ArchivoDrive[]; carpetas: CarpetaDrive[] }> {
   const archivos: ArchivoDrive[] = []
+  const carpetas: CarpetaDrive[] = []
   const visitadas = new Set<string>()
 
   /** Lee una carpeta (todas sus páginas) y regresa sus subcarpetas */
@@ -168,8 +177,11 @@ export async function listarPDFs(carpetaId: string): Promise<ArchivoDrive[]> {
         throw new Error(`Google Drive respondió ${res.status}: ${json?.error?.message ?? 'error desconocido'}.`)
       }
       for (const f of json.files ?? []) {
-        if (f.mimeType === CARPETA) subcarpetas.push({ id: f.id, ruta: ruta ? `${ruta}/${f.name}` : f.name })
-        else archivos.push({ id: f.id, nombre: f.name, carpeta: ruta, bytes: Number(f.size) || 0, modificado: f.modifiedTime })
+        if (f.mimeType === CARPETA) {
+          const suya = ruta ? `${ruta}/${f.name}` : f.name
+          subcarpetas.push({ id: f.id, ruta: suya })
+          carpetas.push({ id: f.id, nombre: f.name, ruta: suya, padreId: id })
+        } else archivos.push({ id: f.id, nombre: f.name, carpeta: ruta, bytes: Number(f.size) || 0, modificado: f.modifiedTime })
       }
       pageToken = json.nextPageToken ?? ''
     } while (pageToken)
@@ -187,7 +199,9 @@ export async function listarPDFs(carpetaId: string): Promise<ArchivoDrive[]> {
     }
     nivel = siguiente
   }
-  return archivos.sort((a, b) => `${a.carpeta}/${a.nombre}`.localeCompare(`${b.carpeta}/${b.nombre}`, 'es'))
+  archivos.sort((a, b) => `${a.carpeta}/${a.nombre}`.localeCompare(`${b.carpeta}/${b.nombre}`, 'es'))
+  carpetas.sort((a, b) => a.ruta.localeCompare(b.ruta, 'es'))
+  return { archivos, carpetas }
 }
 
 /* ── Descargar ── */
@@ -209,14 +223,24 @@ export const esPdf = (bytes: ArrayBuffer) => new TextDecoder().decode(new Uint8A
 
 /** Recorrer toda la carpeta toma varios segundos: la lista se guarda unos minutos en memoria */
 const VIGENCIA_LISTA_MS = 5 * 60_000
-let lista: { archivos: ArchivoDrive[]; leida: number } | null = null
+let lista: { archivos: ArchivoDrive[]; carpetas: CarpetaDrive[]; leida: number } | null = null
+/** Lectura en curso: varias peticiones a la vez (miniaturas) esperan la misma */
+let leyendo: Promise<{ archivos: ArchivoDrive[]; carpetas: CarpetaDrive[] }> | null = null
+
+async function leerLista(refrescar: boolean) {
+  if (!refrescar && lista && Date.now() - lista.leida < VIGENCIA_LISTA_MS) return lista
+  leyendo ??= recorrer(carpetaPlanos()).then(r => { lista = { ...r, leida: Date.now() }; return r }).finally(() => { leyendo = null })
+  return leyendo
+}
 
 /** Todos los PDF de la carpeta PLANOS (con caché de 5 minutos; refrescar=true la vuelve a leer) */
 export async function planosDrive(refrescar = false): Promise<ArchivoDrive[]> {
-  if (!refrescar && lista && Date.now() - lista.leida < VIGENCIA_LISTA_MS) return lista.archivos
-  const archivos = await listarPDFs(carpetaPlanos())
-  lista = { archivos, leida: Date.now() }
-  return archivos
+  return (await leerLista(refrescar)).archivos
+}
+
+/** Las carpetas dentro de PLANOS (la misma lectura y caché que los planos) */
+export async function carpetasDrive(refrescar = false): Promise<CarpetaDrive[]> {
+  return (await leerLista(refrescar)).carpetas
 }
 
 /** El PDF con ese id, solo si está dentro de la carpeta PLANOS (no se sirve cualquier archivo del Drive) */

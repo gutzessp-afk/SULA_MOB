@@ -29,7 +29,7 @@ import {
 import { useDebounce } from '@/hooks/useDebounce';
 import { useDatos } from '@/lib/cache-datos';
 import { registrarEnHistorial } from '@/lib/historial-cliente';
-import type { PlanoCatalogo } from '@/app/api/catalogo/route';
+import type { PlanoCatalogo } from '@/lib/catalogo';
 import type { PlantillaBOM } from '@/lib/types';
 
 const TARJETA = 'rounded-[20px] sm:rounded-[26px] border border-white/20 bg-white/[0.05] shadow-[0_32px_90px_-28px_rgba(0,0,0,0.85)] ring-1 ring-inset ring-white/10 backdrop-blur-2xl backdrop-saturate-[1.7]';

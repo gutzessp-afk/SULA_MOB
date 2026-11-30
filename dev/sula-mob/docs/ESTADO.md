@@ -46,6 +46,16 @@ Revisa en el código o pregunta a Gutz; si ya está, muévelo a la sección 1.
 
 ## 3. En curso
 
+### Tarea P: Arrastrar plano → siguiente REV (A) · Catálogo v2 (B) · Carpetas en Drive (C) (spec 30-nov-2026, sin SQL) — **A MEDIAS**
+- **Rama local `plano-rev-catalogo-drive`** (sale de `procesos-y-plano`). SIN push ni deploy.
+- **A — hecha y probada** (intermediario local, escrituras solo en memoria): franja de la hoja, hoja sin revisiones y lista de BOM aceptan el PDF; OC → aviso con botón; asistente con todos los pedidos y su REV; `rev-siguiente.ts`. No hay dónde guardar la partida por línea: lo que aportó el plano a cada clave queda en `encabezado.desde_plano.aplicado` (con la solicitud completa, que NO sale en `GET /api/bom/revisiones` porque trae costos).
+  - **⚠ Decisión para Gutz:** si la clave la puso el ingeniero y el plano cubre solo algunas partidas, la cantidad de la hoja es de todo el pedido. Reemplazarla compraría de menos, así que por defecto se DEJA y se elige por renglón: dejar, usar la del plano o sumar. Con todas las partidas cubiertas manda el plano.
+  - Una línea del plano con OC, pago o recepción no se quita (aviso). Un borrador abierto se cierra al crear la siguiente. En la hoja, lo que cambió se pinta azul y lo que bajó rojo (los colores de siempre); el rosa es "cambió en la revisión anterior". La vista previa sí usa azul/rosa/rojo.
+  - PDF de una clave que ya tiene despiece: si la huella es la de la última lectura se reusa; si no, se pregunta (leerlo reemplaza el despiece de esa clave).
+- **B — solo el servidor:** `src/lib/catalogo.ts`, `GET /api/catalogo` (filtros, páginas, `arbol=1`, `id=`), `GET /api/catalogo/miniatura/{id}` (pdfjs-dist + canvas, bucket privado `planos-miniaturas`, que se crea solo la primera vez). La miniatura se dibuja bien con 3 PDF locales; **no se probó** contra Storage. **Falta toda la pantalla** (números, chips, tarjetas, panel lateral, árbol, "Generar explosión": `ExplosionDesdePlano` ya acepta `plano={{ fileId, nombre, clave, conDespiece }}`). La pantalla actual sigue igual.
+- **C — sin empezar.** `google-drive.ts` ya tiene el permiso `drive`, `supportsAllDrives` y `carpetasDrive()`. Comprobado (solo lectura): la cuenta de servicio hoy **no es Editor** de PLANOS (`canAddChildren: false`).
+- **Falta también:** Mobi, y la prueba con escrituras reales.
+
 ### Tarea O: Proyectos sin columna BOM · Procesos en vivo en el 👁 · Ícono 💣 · Explosión desde plano (spec 30-nov-2026)
 - **Hecho (rama local `procesos-y-plano`, sale de `madera-v2`; SIN push ni deploy; los 🔴 siguen abiertos).** El SQL (`explosion_desde_plano.sql`) ya está corrido en Supabase (tablas `bom_alias_materiales`, `bom_parametros_explosion` y columna `bom_revisiones.fuente`); **el archivo no está en el repo**: Gutz lo tiene, hay que agregarlo a `sql/`.
 - **A/C:** Proyectos (admin y madera) sin columna BOM; PROGRESO GLOBAL ocupa el espacio. `Bomb` en lugar de `Zap` en menú, Proyectos, BOM, hoja, tarjeta del Dashboard y hoja de /erp.
