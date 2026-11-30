@@ -3,21 +3,17 @@
 /**
  * EstadoBom.tsx
  * ─────────────
- * Estado de la explosión de material (BOM) de cada pedido para la lista de Proyectos:
- * badge (pendiente, bloqueado, en proceso, en pausa, completado) con lo que tardó o lleva,
- * y cuándo inició/terminó en el tooltip. Clic → /admin/bom?proyecto=ID (o `href`).
- *
- * useResumenBom() trae el estado de todos los pedidos de una vez (GET /api/bom?resumen=1)
- * y se actualiza en tiempo real con cambios en bom_explosiones (también lo usa el Panel de Control).
+ * useResumenBom() trae el estado de la explosión (BOM) de todos los pedidos de una vez
+ * (GET /api/bom?resumen=1) y se actualiza en tiempo real con cambios en bom_explosiones. Lo usan el Panel de
+ * Control y el 💣 de madera. (La columna BOM de Proyectos se quitó: está en el 👁 → Explosión de materiales.)
  *
  * RUTA: src/components/admin/EstadoBom.tsx
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { useRecargaAgrupada } from '@/hooks/useRecargaAgrupada';
-import { ESTATUS_BOM, duracionLegible, estatusBom, segundosTrabajados, type TiemposExplosion } from '@/lib/bom-tiempo';
+import type { TiemposExplosion } from '@/lib/bom-tiempo';
 
 export type ResumenBom = TiemposExplosion & { id: string; proyecto_id: string };
 
@@ -48,37 +44,4 @@ export function useResumenBom({ periodica = false }: { periodica?: boolean } = {
     return () => { clearTimeout(primera); void supabase.removeChannel(ch); };
   }, [cargar, recargar, periodica]);
   return resumen;
-}
-
-function fechaHora(iso: string): string {
-  const d = new Date(iso);
-  const meses = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-  return `${d.getDate()} ${meses[d.getMonth()]} ${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-export function EstadoBom({ proyectoId, resumen, href }: { proyectoId: string; resumen?: ResumenBom; href?: string }) {
-  if (!resumen) return <span className="text-white/30 text-xs">—</span>;
-  const est = estatusBom(resumen);
-  const conf = ESTATUS_BOM[est];
-  const seg = segundosTrabajados(resumen);
-  const detalle = [
-    resumen.fecha_inicio && `Inició: ${fechaHora(resumen.fecha_inicio)}`,
-    est === 'completado' && resumen.fecha_termino && `Terminó: ${fechaHora(resumen.fecha_termino)}`,
-    resumen.fecha_inicio && `${est === 'completado' ? 'Tardó' : 'Lleva'}: ${duracionLegible(seg)}`,
-  ].filter(Boolean).join('\n');
-
-  return (
-    <Link
-      href={href ?? `/admin/bom?proyecto=${proyectoId}`}
-      title={detalle ? `Explosión de material\n${detalle}` : 'Explosión de material'}
-      className="inline-flex flex-col items-start gap-0.5 hover:opacity-80 transition-opacity"
-    >
-      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border whitespace-nowrap ${conf.css}`}>{conf.txt}</span>
-      {resumen.fecha_inicio && (
-        <span className={`text-[10px] whitespace-nowrap ${est === 'completado' ? 'text-emerald-300/90' : 'text-white/45'}`}>
-          {est === 'completado' ? duracionLegible(seg) : `lleva ${duracionLegible(seg)}`}
-        </span>
-      )}
-    </Link>
-  );
 }

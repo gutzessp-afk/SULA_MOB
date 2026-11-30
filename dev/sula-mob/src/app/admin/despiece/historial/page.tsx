@@ -3,10 +3,11 @@
 /**
  * Historial — /admin/despiece/historial
  * ─────────────────────────────────────
- * Tres secciones:
+ * Cuatro secciones:
  *   - Planos: los planos analizados (plantilla_despiece), con fecha y hora; abren /admin/despiece/plano.
  *   - Pedidos: cuándo se inició y cuándo se terminó cada pedido (100%); abren /admin/proyectos/[id].
  *   - Entradas y salidas: quién entró y salió del sistema, con fecha y hora (HistorialSesiones).
+ *   - BOM: explosiones iniciadas, terminadas y generadas desde plano (HistorialBom).
  * Filtros: periodo, búsqueda, línea o cliente, y estado (pedidos) o entrada/salida (sesiones).
  *
  * RUTA: src/app/admin/despiece/historial/page.tsx
@@ -14,11 +15,12 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Briefcase, Calendar, CheckCircle2, ChevronDown, Clock, FileText, Filter, Layers, LogIn, MapPin, PlayCircle, Search, X } from 'lucide-react';
+import { ArrowLeft, Bomb, Briefcase, Calendar, CheckCircle2, ChevronDown, Clock, FileText, Filter, Layers, LogIn, MapPin, PlayCircle, Search, X } from 'lucide-react';
 import { cargarProyectos, useDatos } from '@/lib/cache-datos';
 import { useDebounce } from '@/hooks/useDebounce';
 import { BadgePrioridad } from '@/components/BadgePrioridad';
 import { HistorialSesiones, type FiltroSesion } from '@/components/HistorialSesiones';
+import { HistorialBom } from '@/components/HistorialBom';
 import { ZONA_HORARIA } from '@/lib/entregas';
 
 /* ── Tipos ── */
@@ -50,7 +52,7 @@ interface Proyecto {
 
 const TARJETA = 'rounded-[20px] sm:rounded-[26px] border border-white/20 bg-white/[0.05] shadow-[0_32px_90px_-28px_rgba(0,0,0,0.85)] ring-1 ring-inset ring-white/10 backdrop-blur-2xl backdrop-saturate-[1.7]';
 
-type Vista = 'plano' | 'pedido' | 'sesiones';
+type Vista = 'plano' | 'pedido' | 'sesiones' | 'bom';
 type EstadoPedido = 'todos' | 'en_proceso' | 'terminados';
 type Periodo = 'semana' | 'mes' | '3meses' | 'todo';
 
@@ -124,7 +126,7 @@ export default function HistorialPage() {
 
   /* ── Opciones de línea o cliente ── */
   const categorias = useMemo(() => {
-    if (vista === 'sesiones') return [];
+    if (vista === 'sesiones' || vista === 'bom') return [];
     const valores = vista === 'plano' ? plantillas.map(p => p.linea) : proyectos.map(p => p.cliente);
     return [...new Set(valores.filter((v): v is string => !!v?.trim()))].sort((a, b) => a.localeCompare(b, 'es'));
   }, [vista, plantillas, proyectos]);
@@ -154,6 +156,7 @@ export default function HistorialPage() {
         ? (b.fecha_real_fin ?? b.created_at).localeCompare(a.fecha_real_fin ?? a.created_at)
         : b.created_at.localeCompare(a.created_at));
   }, [proyectos, periodo, filtroCategoria, estadoPedido, term]);
+  const codigos = useMemo(() => Object.fromEntries(proyectos.map(p => [p.id, p.codigo])), [proyectos]);
   const totalTerminados = useMemo(() => proyectos.filter(terminado).length, [proyectos]);
 
   const hayFiltrosActivos = periodo !== 'todo' || filtroCategoria !== '' || busqueda !== '' || estadoPedido !== 'todos' || filtroSesion !== 'todos';
@@ -184,7 +187,7 @@ export default function HistorialPage() {
         </div>
 
         {/* Pestañas */}
-        <div className="grid grid-cols-3 sm:flex gap-2" role="tablist" aria-label="Qué ver">
+        <div className="grid grid-cols-2 sm:flex gap-2" role="tablist" aria-label="Qué ver">
           <button type="button" role="tab" aria-selected={vista === 'plano'} onClick={() => cambiarVista('plano')} className={pestana(vista === 'plano')}>
             <FileText className="w-4 h-4 max-sm:hidden" /> Planos
             <span className="text-[11px] font-mono bg-black/30 px-1.5 py-0.5 rounded">{plantillas.length}</span>
@@ -195,6 +198,9 @@ export default function HistorialPage() {
           </button>
           <button type="button" role="tab" aria-selected={vista === 'sesiones'} onClick={() => cambiarVista('sesiones')} className={pestana(vista === 'sesiones')}>
             <LogIn className="w-4 h-4 max-sm:hidden" /> <span className="sm:hidden">Sesiones</span><span className="max-sm:hidden">Entradas y salidas</span>
+          </button>
+          <button type="button" role="tab" aria-selected={vista === 'bom'} onClick={() => cambiarVista('bom')} className={pestana(vista === 'bom')}>
+            <Bomb className="w-4 h-4 max-sm:hidden" /> BOM
           </button>
         </div>
       </div>
@@ -274,9 +280,9 @@ export default function HistorialPage() {
               </div>
             )}
 
-            {vista !== 'sesiones' && <div className="hidden sm:block w-px h-6 bg-white/15" />}
+            {vista !== 'sesiones' && vista !== 'bom' && <div className="hidden sm:block w-px h-6 bg-white/15" />}
 
-            {vista !== 'sesiones' && <div className="relative sm:flex-shrink-0">
+            {vista !== 'sesiones' && vista !== 'bom' && <div className="relative sm:flex-shrink-0">
               <select
                 value={filtroCategoria}
                 onChange={e => setFiltroCategoria(e.target.value)}
@@ -303,7 +309,7 @@ export default function HistorialPage() {
               ? `${plantillasFiltradas.length} plano${plantillasFiltradas.length === 1 ? '' : 's'}`
               : vista === 'pedido'
                 ? `${proyectosFiltrados.length} pedido${proyectosFiltrados.length === 1 ? '' : 's'}`
-                : 'Entradas y salidas del sistema'}
+                : vista === 'bom' ? 'Movimientos de las explosiones de material' : 'Entradas y salidas del sistema'}
             {hayFiltrosActivos && ' (filtrado)'}
           </p>
         </div>
@@ -313,7 +319,9 @@ export default function HistorialPage() {
 
       {/* ═══ RESULTADOS ═══ */}
       <div className={`${TARJETA} overflow-hidden`}>
-        {vista === 'sesiones' ? (
+        {vista === 'bom' ? (
+          <HistorialBom desde={fechaCorte(periodo)} usuario={busquedaDebounced} pedidos={codigos} />
+        ) : vista === 'sesiones' ? (
           <HistorialSesiones desde={fechaCorte(periodo)} usuario={busquedaDebounced} filtro={filtroSesion} />
         ) : vista === 'plano' ? (
           <div className="divide-y divide-white/10">

@@ -17,6 +17,8 @@ export const TIPOS_ACTIVIDAD = [
   'login', 'logout', 'pedido_creado', 'pedido_completado', 'pedido_cancelado', 'pedido_reactivado',
   'plano_analizado', 'plano_actualizado', 'despiece_generado',
   'bom_iniciado', 'bom_completado',
+  // Explosión desde plano: REV-00 generada y cada lectura de plano con IA (src/lib/explosion-desde-plano)
+  'bom_desde_plano', 'bom_plano_ia',
   // Estados de FINANZAS y ALMACÉN de una partida de la explosión (src/app/api/bom/revisiones/compras)
   'bom_estado_pago', 'bom_estado_almacen', 'bom_observacion',
 ] as const

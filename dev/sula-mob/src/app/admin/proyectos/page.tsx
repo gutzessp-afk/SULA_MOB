@@ -8,7 +8,6 @@ import { Plus, FileUp, FileText, Loader2, FolderPlus, ListFilter, Trash2, Pencil
 import { limpiarHuerfanos, quitarPlan } from '@/lib/plan-almacen';
 import { usePlanes } from '@/hooks/usePlanes';
 import { useAvanceReal } from '@/hooks/useAvanceReal';
-import { useResumenBom } from '@/components/admin/EstadoBom';
 import { parsePedidoPdf } from '@/lib/parse-pedido';
 import { ListaProyectos, type Proyecto } from '@/components/proyectos/ListaProyectos';
 import { VistaPedido, type ProductoDB } from '@/components/proyectos/VistaPedido';
@@ -47,7 +46,6 @@ export default function ProyectosPage() {
 
   // Plan de tiempos (opcional, guardado en este navegador): solo los proyectos con plan consultan su avance por área
   const planes = usePlanes();
-  const resumenBom = useResumenBom();
   const idsConPlan = useMemo(() => proyectos.filter(p => planes[p.id]).map(p => p.id), [proyectos, planes]);
   const { avance: avancePlan } = useAvanceReal(idsConPlan);
   // Con la lista recién leída de la base, se borran los planes de proyectos que ya no existen
@@ -509,7 +507,6 @@ export default function ProyectosPage() {
           onBusqueda={setSearch}
           pagina={pagina}
           onPagina={setPagina}
-          resumenBom={resumenBom}
           planes={planes}
           avancePlan={avancePlan}
           ligaBom={p => `/admin/bom?proyecto=${p.id}`}
@@ -756,7 +753,7 @@ export default function ProyectosPage() {
         </div>
       )}
 
-      {viewProyecto && <VistaPedido pedido={viewProyecto} productos={viewProductos} cargando={loadingView} onCerrar={() => setViewProyecto(null)} />}
+      {viewProyecto && <VistaPedido key={viewProyecto.id} pedido={viewProyecto} productos={viewProductos} cargando={loadingView} onCerrar={() => setViewProyecto(null)} />}
       {/* ── MODAL EDITAR PEDIDO ── */}
       {editProyecto && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onKeyDown={e => { if (e.key === 'Escape') setEditProyecto(null); }}>

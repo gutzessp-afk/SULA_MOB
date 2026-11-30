@@ -3,16 +3,22 @@
 /**
  * VistaPedido.tsx
  * ───────────────
- * "Ver pedido": la hoja del pedido en solo lectura (datos, partidas y su avance). La usan Proyectos del
- * admin y del área de madera; madera además ve el avance por área.
+ * "Ver pedido" (👁), en solo lectura, con tres pestañas: Resumen (datos, partidas y su avance), Procesos en
+ * vivo (la que abre) y Explosión de materiales. La usan Proyectos del admin y del área de madera; madera
+ * además ve el avance por área en Resumen.
  *
  * RUTA: src/components/proyectos/VistaPedido.tsx
  */
 
+import { useState } from 'react';
 import { FileText, ListFilter, Loader2, X } from 'lucide-react';
+import { PortalPanel } from '@/components/PortalPanel';
 import ProgresoAreas, { type AreaProgreso } from '@/components/ProgresoAreas';
 import type { TemaPanel } from '@/components/dashboard/paleta';
 import type { Proyecto } from '@/components/proyectos/ListaProyectos';
+import { ExplosionResumen } from './ExplosionResumen';
+import { ProcesosEnVivo } from './ProcesosEnVivo';
+import { useProcesos } from './useProcesos';
 
 export interface ProductoDB {
   id: string;
@@ -26,6 +32,8 @@ const COLORES: Record<TemaPanel, { pastilla: string; titulo: string; icono: stri
   madera: { pastilla: 'bg-orange-500/10 border-orange-400/30', titulo: 'text-orange-300', icono: 'text-orange-400' },
 };
 
+type Pestana = 'resumen' | 'procesos' | 'explosion';
+
 export function VistaPedido({ pedido, productos, areas, cargando, error, onCerrar, tema = 'admin' }: {
   pedido: Proyecto;
   productos: ProductoDB[];
@@ -36,9 +44,17 @@ export function VistaPedido({ pedido, productos, areas, cargando, error, onCerra
   tema?: TemaPanel;
 }) {
   const c = COLORES[tema];
+  const [pestana, setPestana] = useState<Pestana>('procesos');
+  const procesos = useProcesos(pedido.id);
+  const pestanas: { id: Pestana; texto: string }[] = [
+    { id: 'resumen', texto: 'Resumen' },
+    { id: 'procesos', texto: 'Procesos en vivo' },
+    { id: 'explosion', texto: 'Explosión de materiales' },
+  ];
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-      <div className="relative w-full max-w-2xl bg-[#0E131F] border border-white/20 rounded-[20px] sm:rounded-[30px] p-5 sm:p-8 space-y-5 shadow-2xl my-4 sm:my-8 max-h-[90vh] overflow-y-auto">
+    <PortalPanel perfil={tema === 'madera' ? 'madera' : undefined}>
+    <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+      <div className={`relative w-full ${pestana === 'resumen' ? 'max-w-2xl' : 'max-w-4xl'} bg-[#0E131F] border border-white/20 rounded-[20px] sm:rounded-[30px] p-5 sm:p-8 space-y-5 shadow-2xl my-4 sm:my-8 max-h-[90vh] overflow-y-auto`}>
         {/* Botón cerrar */}
         <button
           onClick={onCerrar}
@@ -57,6 +73,26 @@ export function VistaPedido({ pedido, productos, areas, cargando, error, onCerra
           <p className={`text-sm font-mono ${c.icono} mt-1`}>{pedido.codigo}</p>
         </div>
 
+        <div role="tablist" aria-label="Vistas del pedido" className="flex flex-wrap gap-1.5">
+          {pestanas.map(t => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={pestana === t.id}
+              onClick={() => setPestana(t.id)}
+              className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-all ${pestana === t.id ? `${c.pastilla} ${c.titulo}` : 'border-white/10 bg-white/[0.04] text-white/60 hover:bg-white/[0.08]'}`}
+            >
+              {t.texto}
+              {t.id === 'procesos' && <span title={procesos.error ? 'Sin actualizar' : 'En vivo'} className={`h-2 w-2 rounded-full ${procesos.error ? 'bg-amber-400' : 'animate-pulse bg-emerald-400'}`} />}
+            </button>
+          ))}
+        </div>
+
+        {pestana === 'procesos' && <ProcesosEnVivo estado={procesos} />}
+        {pestana === 'explosion' && <ExplosionResumen proyectoId={pedido.id} estado={procesos} tema={tema} />}
+
+        {pestana === 'resumen' && (<>
         {/* Datos generales */}
         <div className="grid grid-cols-2 gap-3">
           <div className="bg-white/[0.04] border border-white/10 rounded-xl p-3.5">
@@ -155,8 +191,10 @@ export function VistaPedido({ pedido, productos, areas, cargando, error, onCerra
             </div>
           )}
         </div>
+        </>)}
 
       </div>
     </div>
+    </PortalPanel>
   );
 }

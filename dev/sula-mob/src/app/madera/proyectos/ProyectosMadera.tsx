@@ -83,7 +83,6 @@ export function ProyectosMadera({ verInicial }: { verInicial: string | null }) {
         onBusqueda={setBusqueda}
         pagina={pagina}
         onPagina={setPagina}
-        resumenBom={resumenBom}
         ligaBom={p => (resumenBom[p.id] ? `/madera/bom/${resumenBom[p.id].id}` : null)}
         acciones={{ ver: p => setVerId(p.id), baja: p => { setMensaje(null); setBaja(p); } }}
       />

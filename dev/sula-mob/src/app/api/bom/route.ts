@@ -9,10 +9,10 @@
  *          Sesión de madera: los pedidos con explosión iniciada o con revisiones, contando solo los
  *          materiales Madera; ?sin_explosion=1 agrega los pendientes sin iniciar (para subirles el Excel)
  *   GET    /api/bom?id=UUID                → una explosión con proyecto, partidas y materiales
- *   GET    /api/bom?proyecto_id=UUID       → la explosión de un proyecto (para el ⚡ de Proyectos)
+ *   GET    /api/bom?proyecto_id=UUID       → la explosión de un proyecto (para el 💣 de Proyectos)
  *   POST   /api/bom  { proyecto_id }       → crea explosión 'pendiente' (o devuelve la que ya hay)
  *   GET    /api/bom?resumen=1              → { resumen: { [proyecto_id]: tiempos y estatus } } de TODOS
- *                                            los pedidos (columna BOM de Proyectos)
+ *                                            los pedidos (Panel de Control y 💣 de madera)
  *   PATCH  /api/bom  { id, accion }        → iniciar | pausar | reanudar | reiniciar | finalizar | reabrir
  *                                            | cancelar (deshace el inicio: vuelve a 'pendiente' como si
  *                                              nunca se hubiera iniciado; materiales y estatus se quedan)

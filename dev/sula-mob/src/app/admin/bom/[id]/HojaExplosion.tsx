@@ -45,6 +45,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
+  Bomb,
   AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Download, Eraser, FileSpreadsheet, FileText, History, Info, ListChecks, NotebookPen, Replace, ShoppingCart,
   Loader2, Lock, Plus, Search, SlidersHorizontal, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
@@ -234,6 +235,8 @@ interface Props {
   completa?: boolean;
   /** Avisa qué revisión se está viendo (la página de madera la usa para sus botones de descarga) */
   onVista?: (vista: { id: string; numero: number; estado: Revision['estado'] } | null) => void;
+  /** Solo admin: abre el asistente "Generar desde plano" (hoja sin revisiones) */
+  onDesdePlano?: () => void;
 }
 
 /* ═══ Constantes y helpers ═══ */
@@ -349,7 +352,9 @@ const CAMPO_OC = 'w-full min-w-0 bg-white/70 px-1.5 py-1 rounded-md border borde
 
 /* ═══ Componente principal ═══ */
 
-export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegurarIniciada, onAviso, onResumen, guardarRef, soloCompras = false, filtroInicial = 'todas', perfil = 'admin', completa = false, onVista }: Props) {
+const PuntoSugerida = () => <span title="Clave sugerida: revísala" aria-label="Clave sugerida" role="img" className="h-2 w-2 shrink-0 rounded-full bg-amber-500 ring-1 ring-amber-700/40" />;
+
+export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegurarIniciada, onAviso, onResumen, guardarRef, soloCompras = false, filtroInicial = 'todas', perfil = 'admin', completa = false, onVista, onDesdePlano }: Props) {
   const extraCompleta = completa ? '&completa=1' : '';
   // Permisos del perfil (solo para mostrar u ocultar; las API responden 403 si no le toca)
   const permExcel = PERMISOS_HOJA.excel.includes(perfil);
@@ -1231,6 +1236,11 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
               <button type="button" disabled={importando} onClick={() => elegirArchivo('siguiente')} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold disabled:opacity-50">
                 <FileSpreadsheet className="w-4 h-4" /> Elegir archivo
               </button>
+              {esAdminHoja && onDesdePlano && (
+                <button type="button" disabled={importando || trabajando} onClick={onDesdePlano} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold disabled:opacity-50">
+                  <Bomb className="w-4 h-4" /> Generar desde plano
+                </button>
+              )}
               {esAdminHoja && <button type="button" disabled={importando || trabajando} onClick={() => void empezarEnBlanco()} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-white/75 text-sm font-semibold border border-white/10 disabled:opacity-50">
                 {trabajando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Empezar en blanco
               </button>}
@@ -1399,6 +1409,9 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
     );
   };
 
+  // Explosión desde plano: clave sugerida por parecido que nadie ha cambiado
+  const esSugerida = (l: LineaRev) => !!l.clave && vista.encabezado.desde_plano?.sugeridas?.[l.id] === l.clave;
+
   /* ── Una línea (escritorio) ── */
   const filaEscritorio = (l: LineaRev) => {
     const marca = comparacion.marcas[l.id];
@@ -1409,7 +1422,12 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
       <div key={l.id} title={tip || undefined} className={`${COLS} items-center gap-1 px-2 py-1 border-b border-slate-300/70 text-[12.5px] ${est.texto}`}
         style={{ backgroundColor: est.fondo ?? FONDO_HOJA, ...(detenidoPorCalidad(l) ? { boxShadow: 'inset 4px 0 0 #dc2626' } : {}) }}>
         {/* Clave y descripción se quedan fijas a la izquierda al desplazar la tabla hacia COMPRAS / FINANZAS / ALMACÉN */}
-        <input aria-label="Clave" autoFocus={enfocar === l.id} value={l.clave} disabled={off} placeholder="Clave" onChange={e => cambiarLinea(l, { clave: e.target.value })} className={`${CAMPO_HOJA} font-mono font-semibold ${STICKY_CLAVE}`} style={{ backgroundColor: est.fondo ?? FONDO_HOJA }} />
+        {esSugerida(l) ? (
+          <span className={`flex items-center gap-1 self-stretch ${STICKY_CLAVE}`} style={{ backgroundColor: est.fondo ?? FONDO_HOJA }}>
+            <PuntoSugerida />
+            <input aria-label="Clave" value={l.clave} disabled={off} placeholder="Clave" onChange={e => cambiarLinea(l, { clave: e.target.value })} className={`${CAMPO_HOJA} min-w-0 flex-1 font-mono font-semibold`} />
+          </span>
+        ) : <input aria-label="Clave" autoFocus={enfocar === l.id} value={l.clave} disabled={off} placeholder="Clave" onChange={e => cambiarLinea(l, { clave: e.target.value })} className={`${CAMPO_HOJA} font-mono font-semibold ${STICKY_CLAVE}`} style={{ backgroundColor: est.fondo ?? FONDO_HOJA }} />}
         {off ? (
           <span title={l.descripcion} className={`px-1.5 self-stretch flex items-center ${STICKY_DESC}`} style={{ backgroundColor: est.fondo ?? FONDO_HOJA }}>
             <span className="leading-snug line-clamp-2 break-words">{l.descripcion}</span>
@@ -1462,6 +1480,7 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
     return (
       <div key={l.id} className={`rounded-xl border p-2.5 space-y-2 ${detenido ? 'border-red-400 border-l-4 border-l-red-600' : 'border-slate-300'} ${est.texto}`} style={{ backgroundColor: est.fondo ?? '#ffffff' }}>
         <div className="flex items-center gap-2">
+          {esSugerida(l) && <PuntoSugerida />}
           <input aria-label="Clave" autoFocus={enfocar === l.id} value={l.clave} disabled={off} placeholder="Clave" onChange={e => cambiarLinea(l, { clave: e.target.value })} className={`${CAMPO_HOJA} font-mono font-bold text-sm flex-1`} />
           <div className="w-32 shrink-0"><CampoClasificacion valor={l.clasificacion} disabled={off} onCambio={v => cambiarLinea(l, { clasificacion: v })} /></div>
         </div>
@@ -1572,6 +1591,11 @@ export function HojaExplosion({ explosionId, estado, bloqueado, partidas, asegur
             {vista.origen === 'importado' && vista.archivo_nombre ? `Importado de ${vista.archivo_nombre}` : 'Capturada en el sistema'}
             {vista.creado_por ? ` · ${vista.creado_por}` : ''}
           </p>
+          {vista.fuente === 'plano' && (
+            <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-violet-400/40 bg-violet-500/15 px-2 py-0.5 text-[11px] font-bold text-violet-300">
+              <Bomb className="w-3.5 h-3.5" /> Generada desde plano{vista.encabezado.desde_plano?.por ? ` · ${vista.encabezado.desde_plano.por}` : ''}
+            </span>
+          )}
         </div>
         <div className="relative flex items-center gap-2 flex-wrap">
           <div className="inline-flex rounded-xl border border-white/10 bg-white/[0.04] p-0.5 text-[11px] font-semibold" role="group" aria-label="Nombre del archivo">

@@ -13,7 +13,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, Clock, Pause, Zap } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, Pause, Bomb } from 'lucide-react';
 import type { ResumenBom } from '@/components/admin/EstadoBom';
 import { motivosSinResolver } from '@/lib/bom-motivos';
 import { ESTATUS_BOM, duracionLegible, estatusBom, formatTiempo, segundosTrabajados, type EstatusBom } from '@/lib/bom-tiempo';
@@ -75,7 +75,7 @@ export function PanelBom({ proyectos, tarjeta, resumen, base = '/admin/bom', col
     <section className={`sula-entrada ${tarjeta} overflow-hidden`} style={{ animationDelay: '175ms' }}>
       <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-4 py-3 sm:px-5">
         <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-          <Zap className="h-4 w-4 text-amber-400" /> Explosión de material
+          <Bomb className="h-4 w-4 text-amber-400" /> Explosión de material
           {conteo.en_proceso > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/15 px-2 py-0.5 text-[10px] font-bold text-blue-300">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-400" /> {conteo.en_proceso} en curso

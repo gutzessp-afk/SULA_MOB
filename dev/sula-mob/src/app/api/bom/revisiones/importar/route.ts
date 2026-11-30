@@ -18,6 +18,8 @@
  *        equivocado: REV-00 equivocado → se sube el bueno y sigue siendo REV-00.
  *
  * Reglas:
+ *   · El BORRADOR generado desde plano (fuente 'plano') no se reemplaza ni se pregunta: se cierra y el
+ *     Excel del ingeniero entra como la siguiente (REV-01), para ver los colores de cambio.
  *   · Si es la primera revisión, se respeta el número del archivo (A1 = "REV-01" → REV-01;
  *     sin número → REV-00).
  *   · Si ya hay revisiones, el archivo entra como la siguiente (REV-n+1). Si había un borrador,
@@ -115,6 +117,7 @@ export async function POST(request: NextRequest) {
   /* ── 2. Número de revisión y revisión anterior (para ligar los cambios) ── */
   let ultima = await ultimaRevision(supabase, explosionId)
   let numero: number
+  const sobrePlano = ultima?.estado === 'borrador' && ultima.fuente === 'plano' && !reemplazar && decision !== 'descartar_borrador'
 
   // FECHA DE PLANTA: el material que ya estaba en esta explosión (misma clave; sin clave, la
   // descripción) conserva la fecha de cuando entró; el nuevo toma la de hoy. Se lee ANTES de borrar
@@ -133,6 +136,14 @@ export async function POST(request: NextRequest) {
   const hoy = hoyMexico()
   let anteriorId: string | null = null
 
+  // El borrador desde plano se cierra DESPUÉS de las revisiones de abajo (pedido equivocado): ver cerrarPlano
+  const cerrarPlano = async (id: string) => {
+    await supabase.from('bom_revision_lineas').delete().eq('revision_id', id).eq('clave', '').eq('descripcion', '')
+    const { data: cerrada, error } = await supabase.from('bom_revisiones')
+      .update({ estado: 'cerrada', cerrada_en: new Date().toISOString(), cerrada_por: usuario.nombre }).eq('id', id).eq('estado', 'borrador').select('*')
+    return error ? error.message : cerrada?.length ? null : 'la base de datos no lo permitió'
+  }
+
   // Desde la hoja (no en el panel de madera, que detecta el pedido del archivo): reglas de la actualización
   if (!detectar) {
     // ¿Es de este pedido?
@@ -145,7 +156,7 @@ export async function POST(request: NextRequest) {
       if (deEste && delArchivo !== deEste)
         return errorJson(`Este Excel es del pedido ${String(importada.encabezado.pedido).trim()}, no del ${String(proy?.codigo ?? exp?.pedido_numero ?? deEste).replace(/^PED-/i, '')}. No se subió.`, 400)
     }
-    if (ultima?.estado === 'borrador' && !reemplazar) {
+    if (ultima?.estado === 'borrador' && !reemplazar && !sobrePlano) {
       if (decision === 'cerrar_borrador') {
         // Cierra el borrador (sin renglones vacíos) y el Excel entra como la siguiente
         const { data: lineasB } = await supabase.from('bom_revision_lineas').select('id, clave, descripcion').eq('revision_id', ultima.id)
@@ -182,6 +193,11 @@ export async function POST(request: NextRequest) {
 
   if (!ultima) {
     numero = importada.numero ?? 0
+  } else if (sobrePlano) {
+    const fallo = await cerrarPlano(ultima.id)
+    if (fallo) return errorJson(`No se pudo cerrar ${etiquetaRev(ultima.numero)} (desde plano): ${fallo}`, 500)
+    numero = ultima.numero + 1
+    anteriorId = ultima.id
   } else if (ultima.estado === 'borrador' || reemplazar) {
     numero = ultima.numero
     const { data: previa } = await supabase

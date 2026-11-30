@@ -32,7 +32,7 @@ import { bloqueoEdicion, errorJson, leerExplosion, revisionEditable, ultimaRevis
 import { lineaConContenido, type EncabezadoRev } from '@/lib/explosion-revisiones'
 
 const SIN_CACHE = { headers: { 'Cache-Control': 'no-store' } }
-const CAMPOS_ENCABEZADO: (keyof EncabezadoRev)[] = ['fecha', 'cliente', 'proyecto', 'pedido', 'orden_produccion', 'usuario']
+const CAMPOS_ENCABEZADO: Exclude<keyof EncabezadoRev, 'desde_plano'>[] = ['fecha', 'cliente', 'proyecto', 'pedido', 'orden_produccion', 'usuario']
 
 export async function GET(request: NextRequest) {
   if (!(await puedeVerBom())) return errorJson('Sin permiso.', 403)

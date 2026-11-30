@@ -27,6 +27,8 @@ export interface EncabezadoRev {
   pedido: string
   orden_produccion: string
   usuario: string
+  /** Solo en la REV-00 generada desde plano: quién y qué renglones llevan clave sugerida (id → clave) */
+  desde_plano?: { por: string; modo: string; sugeridas: Record<string, string> }
 }
 
 export interface LineaRev {
@@ -204,6 +206,8 @@ export interface Revision {
   encabezado: EncabezadoRev
   motivo: string
   origen: 'importado' | 'manual'
+  /** De dónde salió (sql/explosion_desde_plano.sql): 'excel' o 'plano' */
+  fuente?: string | null
   archivo_nombre: string | null
   creado_por: string | null
   created_at: string

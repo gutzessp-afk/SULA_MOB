@@ -6,16 +6,17 @@
  * Explosiones de material de los pedidos activos (los terminados al 100% no aparecen).
  * Al hacer clic en una se abre su espacio de trabajo, /admin/bom/[id].
  *
- * Con ?proyecto=UUID (el ⚡ de Proyectos) abre directo la explosión de ese proyecto,
- * creándola si todavía no existe.
+ * Con ?proyecto=UUID (el 💣 de Proyectos) abre directo la explosión de ese proyecto,
+ * creándola si todavía no existe. Con ?desde_plano=UUID abre el asistente "Crear explosión desde plano".
  *
  * RUTA: src/app/admin/bom/page.tsx
  */
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Zap, Loader2 } from 'lucide-react';
+import { Bomb, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { ExplosionDesdePlano } from '@/components/bom/ExplosionDesdePlano';
 import { ListaExplosiones, type Explosion } from '@/components/bom/ListaExplosiones';
 import { useRecargaAgrupada } from '@/hooks/useRecargaAgrupada';
 
@@ -36,7 +37,11 @@ export default function BomListaPage() {
 
 function BomLista() {
   const router = useRouter();
-  const proyectoParam = useSearchParams().get('proyecto');
+  const parametros = useSearchParams();
+  const proyectoParam = parametros.get('proyecto');
+  // ?desde_plano=UUID (👁 de Proyectos) abre el asistente con ese pedido; '' = cerrado
+  const planoParam = parametros.get('desde_plano') ?? '';
+  const [asistente, setAsistente] = useState(!!planoParam);
   const [explosiones, setExplosiones] = useState<Explosion[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
@@ -96,15 +101,26 @@ function BomLista() {
     <div className="space-y-6 sm:space-y-8 max-w-7xl mx-auto px-2 sm:px-0 pb-8">
 
       {/* ═══ HEADER ═══ */}
-      <div className={`${TARJETA} relative overflow-hidden px-5 py-6 sm:p-8 flex items-center gap-5 lg:pl-16`}>
+      <div className={`${TARJETA} relative overflow-hidden px-5 py-6 sm:p-8 flex flex-wrap items-center gap-5 lg:pl-16`}>
         <div className="w-14 h-14 rounded-2xl bg-amber-950/60 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
-          <Zap className="w-6 h-6" />
+          <Bomb className="w-6 h-6" />
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[180px] flex-1">
           <h1 className="text-xl sm:text-2xl font-bold text-white tracking-wide leading-tight">BOM — Explosión de Material</h1>
           <p className="text-xs sm:text-sm text-white/60 mt-1.5 leading-relaxed">Selecciona un pedido para iniciar o continuar su explosión de material.</p>
         </div>
+        <button type="button" onClick={() => setAsistente(true)} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-violet-600 px-4 text-xs font-semibold text-white hover:bg-violet-500 sm:text-sm">
+          <Bomb className="h-4 w-4 shrink-0" /> Crear explosión desde plano
+        </button>
       </div>
+
+      {asistente && (
+        <ExplosionDesdePlano
+          proyectoInicial={planoParam || undefined}
+          onCerrar={() => { setAsistente(false); if (planoParam) router.replace('/admin/bom'); }}
+          onCreada={id => router.push(`/admin/bom/${id}`)}
+        />
+      )}
 
       <ListaExplosiones explosiones={explosiones} cargando={cargando} error={error} ligaHoja={id => `/admin/bom/${id}`} />
     </div>

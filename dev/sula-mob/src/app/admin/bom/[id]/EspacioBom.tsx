@@ -27,11 +27,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  Bomb, Zap, Play, Square, Pencil, Clock, Calendar, Loader2, AlertCircle, CheckCircle2, ArrowLeft, Download, X,
+  Bomb, Play, Square, Pencil, Clock, Calendar, Loader2, AlertCircle, CheckCircle2, ArrowLeft, Download, X,
   MapPin, Pause, RotateCcw, Timer, ShieldAlert, ShieldCheck, Undo2, Trash2,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useRecargaAgrupada } from '@/hooks/useRecargaAgrupada';
+import { ExplosionDesdePlano } from '@/components/bom/ExplosionDesdePlano';
 import { motivosDe, motivosSinResolver } from '@/lib/bom-motivos';
 import { ESTATUS_BOM, duracionLegible, estatusBom, formatTiempo, pausasDe, textoDias } from '@/lib/bom-tiempo';
 import { etiquetaRev } from '@/lib/explosion-revisiones';
@@ -132,6 +133,7 @@ export function EspacioBom({ perfil }: { perfil: 'admin' | 'madera' }) {
   // Cambia al reiniciar para que la hoja de explosión se vuelva a montar vacía
   const [versionHoja, setVersionHoja] = useState(0);
   const [hoja, setHoja] = useState<ResumenHoja | null>(null);
+  const [desdePlano, setDesdePlano] = useState(false);
 
   const estadoRef = useRef<Explosion['estado'] | null>(null);
   const iniciando = useRef<Promise<boolean> | null>(null);
@@ -391,7 +393,7 @@ export function EspacioBom({ perfil }: { perfil: 'admin' | 'madera' }) {
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
             <div className="flex items-center gap-3 flex-wrap">
-              {esAdmin ? <Zap className="w-5 h-5 text-amber-400" /> : <Bomb className="w-5 h-5 text-orange-400" />}
+              <Bomb className={`w-5 h-5 ${esAdmin ? 'text-amber-400' : 'text-orange-400'}`} />
               <h1 className="text-lg sm:text-xl font-bold text-white">{data.proyecto?.codigo || (data.pedido_numero ? `PED-${data.pedido_numero}` : '—')}</h1>
               <span className="text-white/40">·</span>
               <span className="text-sm text-white/70">{data.proyecto?.nombre || (data.pedido_numero ? 'Todavía no está en Proyectos (SIN ALTA)' : 'Sin nombre')}</span>
@@ -586,7 +588,15 @@ export function EspacioBom({ perfil }: { perfil: 'admin' | 'madera' }) {
         perfil={perfil}
         completa={!esAdmin}
         filtroInicial={esAdmin ? undefined : 'Madera'}
+        onDesdePlano={esAdmin && data.proyecto_id ? () => setDesdePlano(true) : undefined}
       />
+      {desdePlano && data.proyecto_id && (
+        <ExplosionDesdePlano
+          proyectoInicial={data.proyecto_id}
+          onCerrar={() => setDesdePlano(false)}
+          onCreada={() => { setDesdePlano(false); setVersionHoja(v => v + 1); void cargar(); }}
+        />
+      )}
     </div>
   );
 }

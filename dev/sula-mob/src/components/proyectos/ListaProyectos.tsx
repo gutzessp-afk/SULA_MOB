@@ -12,8 +12,7 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import { Bomb, Calendar, CalendarClock, Eye, MapPin, Pencil, RotateCcw, Search, Trash2, Zap } from 'lucide-react';
-import { EstadoBom, type ResumenBom } from '@/components/admin/EstadoBom';
+import { Bomb, Calendar, CalendarClock, Eye, MapPin, Pencil, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { BadgePrioridad } from '@/components/BadgePrioridad';
 import { IndicadorPlan } from '@/components/PlanTiempos';
 import type { TemaPanel } from '@/components/dashboard/paleta';
@@ -95,31 +94,29 @@ function BotonPlanear({ id, codigo, conPlan, tamano }: { id: string; codigo: str
   );
 }
 
-/** A la explosión (⚡ en el admin, 💣 en madera); sin explosión no es liga */
-function BotonBom({ p, href, className, tema }: { p: Proyecto; href: string | null; className: string; tema: TemaPanel }) {
-  const Icono = tema === 'madera' ? Bomb : Zap;
+/** 💣 A la explosión; sin explosión no es liga */
+function BotonBom({ p, href, className }: { p: Proyecto; href: string | null; className: string }) {
   if (!href) {
     return (
       <span className={`${className} opacity-35 cursor-not-allowed`} role="img" title="Este pedido todavía no tiene explosión" aria-label={`${p.codigo} todavía no tiene explosión`}>
-        <Icono className="w-4 h-4" />
+        <Bomb className="w-4 h-4" />
       </span>
     );
   }
   return (
     <Link href={href} className={className} title="Explosión de Material" aria-label={`Explosión de material de ${p.codigo}`}>
-      <Icono className="w-4 h-4" />
+      <Bomb className="w-4 h-4" />
     </Link>
   );
 }
 
-export function ListaProyectos({ proyectos, cargando, busqueda, onBusqueda, pagina, onPagina, resumenBom, planes, avancePlan, ligaBom, acciones, tema = 'admin' }: {
+export function ListaProyectos({ proyectos, cargando, busqueda, onBusqueda, pagina, onPagina, planes, avancePlan, ligaBom, acciones, tema = 'admin' }: {
   proyectos: Proyecto[];
   cargando: boolean;
   busqueda: string;
   onBusqueda: (texto: string) => void;
   pagina: number;
   onPagina: (pagina: number) => void;
-  resumenBom: Record<string, ResumenBom>;
   /** Plan de tiempos (solo admin) */
   planes?: Planes;
   avancePlan?: AvanceReal;
@@ -196,12 +193,11 @@ export function ListaProyectos({ proyectos, cargando, busqueda, onBusqueda, pagi
 
             {/* Barra de progreso */}
             <BarraProgresoConEstado progreso={p.progreso} />
-            <div className="flex items-center gap-2 text-xs text-white/45">BOM: <EstadoBom proyectoId={p.id} resumen={resumenBom[p.id]} href={ligaBom(p) ?? undefined} /></div>
             {planes?.[p.id] && <IndicadorPlan plan={planes[p.id]} avance={avancePlan?.[p.id]} entrega={entregaDe(p)} />}
 
             {/* Botones de acción */}
             <div className="flex gap-2 pt-1">
-              <BotonBom tema={tema} p={p} href={ligaBom(p)} className="max-sm:min-h-[44px] w-10 h-10 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-400/30 rounded-xl inline-flex items-center justify-center backdrop-blur-md transition-all" />
+              <BotonBom p={p} href={ligaBom(p)} className="max-sm:min-h-[44px] w-10 h-10 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-400/30 rounded-xl inline-flex items-center justify-center backdrop-blur-md transition-all" />
               <button
                 onClick={() => acciones.ver(p)}
                 className={`max-sm:min-h-[44px] w-10 h-10 ${colorVer} border rounded-xl inline-flex items-center justify-center backdrop-blur-md transition-all`}
@@ -254,8 +250,7 @@ export function ListaProyectos({ proyectos, cargando, busqueda, onBusqueda, pagi
               <th className="px-2.5 py-3 min-[1600px]:px-3 whitespace-nowrap">Sucursal</th>
               <th className="px-2.5 py-3 min-[1600px]:px-3 whitespace-nowrap">Prioridad</th>
               <th className="px-2.5 py-3 min-[1600px]:px-3 whitespace-nowrap">Entrega</th>
-              <th className="px-2.5 py-3 min-[1600px]:px-3 whitespace-nowrap">Progreso Global</th>
-              <th className="px-2.5 py-3 min-[1600px]:px-3 whitespace-nowrap">BOM</th>
+              <th className="w-full px-2.5 py-3 min-[1600px]:px-3 whitespace-nowrap">Progreso Global</th>
               <th className="px-2.5 py-3 min-[1600px]:px-3 text-right">Acciones</th>
             </tr>
           </thead>
@@ -270,13 +265,12 @@ export function ListaProyectos({ proyectos, cargando, busqueda, onBusqueda, pagi
                 <td className="px-2.5 py-3 min-[1600px]:px-3"><BadgePrioridad prioridad={p.prioridad} /></td>
                 <td className="px-2.5 py-3 min-[1600px]:px-3">{entregaDe(p) ? <FechaEntrega p={p} /> : <span className="text-white/30">—</span>}</td>
                 <td className="px-2.5 py-3 min-[1600px]:px-3">
-                  <BarraProgresoConEstado progreso={p.progreso} ancho="w-20 min-[1600px]:w-28" estadoVisible="hidden min-[1600px]:inline" />
+                  <BarraProgresoConEstado progreso={p.progreso} ancho="min-w-20 flex-1" estadoVisible="hidden min-[1600px]:inline" />
                   {planes?.[p.id] && <IndicadorPlan plan={planes[p.id]} avance={avancePlan?.[p.id]} entrega={entregaDe(p)} />}
                 </td>
-                <td className="px-2.5 py-3 min-[1600px]:px-3"><EstadoBom proyectoId={p.id} resumen={resumenBom[p.id]} href={ligaBom(p) ?? undefined} /></td>
                 <td className="px-2.5 py-3 min-[1600px]:px-3 text-right">
                   <div className="flex justify-end items-center gap-1.5 whitespace-nowrap">
-                    <BotonBom tema={tema} p={p} href={ligaBom(p)} className="max-sm:min-h-[44px] w-8 h-8 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-400/30 rounded-lg inline-flex items-center justify-center backdrop-blur-md transition-all" />
+                    <BotonBom p={p} href={ligaBom(p)} className="max-sm:min-h-[44px] w-8 h-8 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-400/30 rounded-lg inline-flex items-center justify-center backdrop-blur-md transition-all" />
                     <button
                       onClick={() => acciones.ver(p)}
                       className={`max-sm:min-h-[44px] w-8 h-8 ${colorVer} border rounded-lg inline-flex items-center justify-center backdrop-blur-md transition-all`}
@@ -320,7 +314,7 @@ export function ListaProyectos({ proyectos, cargando, busqueda, onBusqueda, pagi
             ))}
             {filtrados.length === 0 && (
               <tr>
-                <td colSpan={8} className="p-8 text-center text-white/40 text-sm">{cargando ? 'Cargando pedidos...' : 'No se encontraron órdenes.'}</td>
+                <td colSpan={7} className="p-8 text-center text-white/40 text-sm">{cargando ? 'Cargando pedidos...' : 'No se encontraron órdenes.'}</td>
               </tr>
             )}
           </tbody>

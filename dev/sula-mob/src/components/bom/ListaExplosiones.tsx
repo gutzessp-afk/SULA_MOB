@@ -11,7 +11,7 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bomb, Zap, Search, Loader2, AlertCircle, ChevronRight, Clock, Calendar } from 'lucide-react';
+import { Bomb, Search, Loader2, AlertCircle, ChevronRight, Clock, Calendar } from 'lucide-react';
 import { BadgePrioridad } from '@/components/BadgePrioridad';
 import type { TemaPanel } from '@/components/dashboard/paleta';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -75,7 +75,6 @@ export function ListaExplosiones({ explosiones, cargando, error, ligaHoja, tema 
 }) {
   const router = useRouter();
   const c = COLORES[tema];
-  const Icono = tema === 'madera' ? Bomb : Zap;
   const [filtro, setFiltro] = useState('todos');
   const [busqueda, setBusqueda] = useState('');
   const buscDebounced = useDebounce(busqueda, 300);
@@ -145,7 +144,7 @@ export function ListaExplosiones({ explosiones, cargando, error, ligaHoja, tema 
         <div className={`${TARJETA} p-6 flex items-center gap-3 text-red-400`}><AlertCircle className="w-5 h-5" /><span className="text-sm">{error}</span></div>
       ) : filtradas.length === 0 ? (
         <div className={`${TARJETA} p-8 text-center text-white/40`}>
-          <Icono className="w-12 h-12 mx-auto mb-3 opacity-30" />
+          <Bomb className="w-12 h-12 mx-auto mb-3 opacity-30" />
           <p className="text-sm">{explosiones.length === 0 ? (tema === 'madera' ? 'No hay pedidos activos para explosión de material.' : 'No hay pedidos activos para explosión de material. Crea un pedido en "Nueva Orden" para comenzar.') : 'No se encontraron resultados con ese filtro.'}</p>
         </div>
       ) : (

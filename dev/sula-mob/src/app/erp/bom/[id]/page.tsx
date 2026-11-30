@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { AlertCircle, ArrowLeft, Info, Loader2, MapPin, X, Zap } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Info, Loader2, MapPin, X, Bomb } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useRecargaAgrupada } from '@/hooks/useRecargaAgrupada';
 import { motivosSinResolver } from '@/lib/bom-motivos';
@@ -128,7 +128,7 @@ export default function ErpExplosion() {
       {/* Encabezado del pedido (solo lectura) */}
       <div className={`${TARJETA} px-5 py-5 sm:px-7`}>
         <div className="flex items-center gap-3 flex-wrap">
-          <Zap className="w-5 h-5 text-blue-400" />
+          <Bomb className="w-5 h-5 text-blue-400" />
           <h1 className="text-lg sm:text-xl font-bold text-white">{codigo}</h1>
           <span className="text-white/40">·</span>
           <span className="text-sm text-white/70">{data.proyecto?.nombre || 'Sin nombre'}</span>
