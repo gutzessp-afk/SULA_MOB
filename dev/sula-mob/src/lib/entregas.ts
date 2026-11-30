@@ -47,6 +47,12 @@ export function fechaEntrega(p: { fecha_maxima?: string | null; descripcion?: st
   )
 }
 
+/** true si el pedido se dio de baja (trae `estados:estado_id ( nombre )` en la consulta) */
+export function estaCancelado(p: { estados?: { nombre: string } | { nombre: string }[] | null }): boolean {
+  const e = Array.isArray(p.estados) ? p.estados[0] : p.estados
+  return e?.nombre?.toLowerCase() === 'cancelado'
+}
+
 /** Estado de un proyecto según su avance, su estado guardado y su fecha de entrega */
 export function estadoEntrega(progreso: number, entrega: string, estadoGuardado = '', hoy = fechaHoy()): EstadoEntrega {
   const guardado = estadoGuardado.toLowerCase()

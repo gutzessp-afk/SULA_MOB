@@ -4,7 +4,7 @@
  * Explosiones de material (tabla bom_explosiones).
  *
  *   GET    /api/bom                        → lista con datos del proyecto, conteos y la revisión
- *                                            actual de la hoja (sin los pedidos terminados, progreso 100%)
+ *                                            actual de la hoja (sin los pedidos terminados, progreso 100%, ni los cancelados)
  *   GET    /api/bom?estado=pendiente,...   → filtro por estado (coma-separados)
  *          Sesión de madera: los pedidos con explosión iniciada o con revisiones, contando solo los
  *          materiales Madera; ?sin_explosion=1 agrega los pendientes sin iniciar (para subirles el Excel)
@@ -43,6 +43,7 @@ import { vincularPendientes } from '@/lib/explosion-pedido'
 import { registrarActividad, obtenerUsuarioDeSesion, type RegistroActividad } from '@/lib/registrar-actividad'
 import { MOTIVOS_PREDEFINIDOS, motivosDe, motivosSinResolver, type MotivoBloqueo } from '@/lib/bom-motivos'
 import { pausasDe, segundosTrabajados } from '@/lib/bom-tiempo'
+import { estaCancelado } from '@/lib/entregas'
 import { hoyMexico, pagadoIncompleto } from '@/lib/explosion-revisiones'
 
 const ESTADOS_VALIDOS = ['pendiente', 'en_proceso', 'completado']
@@ -177,7 +178,7 @@ export async function GET(request: NextRequest) {
 
   if (proyectoIds.length > 0) {
     const [{ data: proys }, { data: pts }, { data: dets }, { data: revs }, { data: ocs }] = await Promise.all([
-      supabase.from('proyectos').select('id, codigo, nombre, referencia_sucursal, prioridad, progreso').in('id', proyectoIds),
+      supabase.from('proyectos').select('id, codigo, nombre, referencia_sucursal, prioridad, progreso, estados:estado_id ( nombre )').in('id', proyectoIds),
       supabase.from('partidas').select('proyecto_id').in('proyecto_id', proyectoIds),
       supabase.from('bom_detalles').select('explosion_id, checked').in('explosion_id', explosionIds),
       supabase.from('bom_revisiones').select('id, explosion_id, numero, estado').in('explosion_id', explosionIds),
@@ -191,6 +192,7 @@ export async function GET(request: NextRequest) {
       t.pagado += Math.min(Number(o.monto_pagado) || 0, Number(o.total) || Infinity)
     }
     for (const p of proys ?? []) {
+      if (estaCancelado(p)) continue // dado de baja: no sale en la lista
       proyectos[p.id] = { codigo: p.codigo, nombre: p.nombre, sucursal: p.referencia_sucursal, prioridad: p.prioridad, progreso: Number(p.progreso) || 0 }
     }
     for (const pt of pts ?? []) {
@@ -248,10 +250,10 @@ export async function GET(request: NextRequest) {
 
   // Área de madera: ve en vivo los pedidos cuya explosión ya inició el administrador (en proceso o con
   // REV-xx subida), con sus revisiones; en los números cuentan solo los materiales de madera.
-  // Los pendientes que nadie ha iniciado salen solo con ?sin_explosion=1 (página Subir archivos).
+  // Los pendientes que nadie ha iniciado salen solo con ?sin_explosion=1 (lista BOM de madera).
   if (sesionMadera) {
     const sinExplosion = params.get('sin_explosion') === '1'
-    // Explosiones "sin alta": el pedido todavía no está en Proyectos (solo en Subir archivos)
+    // Explosiones "sin alta": el pedido todavía no está en Proyectos (solo en el BOM de madera)
     const sinAlta = sinExplosion
       ? (explosiones ?? []).filter(e => !e.proyecto_id && e.pedido_numero).map(e => ({
           ...e,
@@ -265,7 +267,8 @@ export async function GET(request: NextRequest) {
       : []
     const deMadera = [...sinAlta, ...resultado]
       .filter(e => e.revision || e.estado !== 'pendiente' || sinExplosion)
-      .map(e => (e.revision ? { ...e, revision: { ...e.revision, lineas: e.revision.madera.total, compras: e.revision.madera } } : e))
+      // `todas` y `lineas_todas`: los mismos números con todos los materiales (interruptor de /madera/bom)
+      .map(e => (e.revision ? { ...e, revision: { ...e.revision, lineas: e.revision.madera.total, compras: e.revision.madera, todas: e.revision.compras, lineas_todas: e.revision.lineas } } : e))
     return NextResponse.json({ explosiones: deMadera, avisos: avisosMadera }, SIN_CACHE)
   }
 

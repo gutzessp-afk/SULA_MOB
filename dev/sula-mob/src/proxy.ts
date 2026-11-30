@@ -7,7 +7,7 @@
  *
  *   /admin/**     solo admin                                → los demás, a SU panel
  *   /erp/**       compras, finanzas, almacén (+ admin)      → los demás, a su panel
- *   /madera/**    madera (+ admin): dashboard, proyectos, compras, bom, subir → los demás, a su panel
+ *   /madera/**    madera (+ admin): dashboard, proyectos, terminados, bom → los demás, a su panel
  *   /operator/**  como estaba: todos menos madera y perfiles ERP (que van a su panel)
  * Las rutas /api/** no pasan por aquí (matcher): cada ruta revisa la sesión verificada y el rol dentro
  * de la ruta y responde 401/403 en JSON (src/lib/admin-api.ts, src/lib/chat.ts).

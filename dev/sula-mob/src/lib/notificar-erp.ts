@@ -6,6 +6,7 @@
  *   · Almacén pone PARCIALMENTE RECIBIDO / RECIBIDO             → avisa a compras y finanzas
  *   · Un material queda DETENIDO POR CALIDAD (bom_calidad)       → avisa a compras y finanzas
  *   · Posible retraso por material sin pedir (retraso_material)  → avisa a finanzas y compras (cron diario)
+ *   · Un pedido se da de baja (pedido_cancelado)               → avisa a los admin (src/lib/cancelar-proyecto.ts)
  * avisarRol() inserta una fila en `notificaciones` para cada usuario ACTIVO con ese rol y, después de
  * responder, manda push a los que tengan suscripción. Solo servidor.
  *
@@ -23,7 +24,7 @@ import { after } from 'next/server'
 import { enviarPushUsuarios } from '@/lib/push'
 import type { Supabase } from '@/lib/explosion-servidor'
 
-export type RolAviso = 'almacen' | 'finanzas' | 'compras'
+export type RolAviso = 'almacen' | 'finanzas' | 'compras' | 'admin'
 
 interface RoleData { nombre: string }
 
@@ -50,7 +51,7 @@ async function usuariosConRol(supabase: Supabase, roles: RolAviso[]): Promise<st
 export async function avisarRol(
   supabase: Supabase,
   roles: RolAviso | RolAviso[],
-  aviso: { mensaje: string; tipo: 'bom_pago' | 'bom_almacen' | 'bom_calidad' | 'retraso_material'; proyectoId: string | null; remitenteId: string | null; url: string },
+  aviso: { mensaje: string; tipo: 'bom_pago' | 'bom_almacen' | 'bom_calidad' | 'retraso_material' | 'pedido_cancelado'; proyectoId: string | null; remitenteId: string | null; url: string },
 ): Promise<{ avisados: number; error?: string; repetido?: boolean }> {
   try {
     const lista = Array.isArray(roles) ? roles : [roles]
@@ -95,7 +96,7 @@ export async function avisarRol(
 
     // Push después de responder: si falla, solo queda en consola
     after(() => enviarPushUsuarios(destinatarios, {
-      titulo: aviso.tipo === 'bom_pago' ? '💳 Pago de material' : aviso.tipo === 'retraso_material' ? '⚠️ Posible retraso por material' : aviso.tipo === 'bom_calidad' ? '🛑 Detenido por calidad' : '📦 Material recibido',
+      titulo: aviso.tipo === 'bom_pago' ? '💳 Pago de material' : aviso.tipo === 'retraso_material' ? '⚠️ Posible retraso por material' : aviso.tipo === 'bom_calidad' ? '🛑 Detenido por calidad' : aviso.tipo === 'pedido_cancelado' ? '🗑 Pedido dado de baja' : '📦 Material recibido',
       cuerpo: aviso.mensaje,
       url: aviso.url,
       etiqueta: `${aviso.tipo}-${aviso.proyectoId ?? 'sin-alta'}`,

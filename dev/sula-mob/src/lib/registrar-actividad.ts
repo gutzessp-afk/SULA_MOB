@@ -5,7 +5,7 @@
  * entradas y salidas, pedidos creados y completados, planos analizados o actualizados.
  * Solo en el servidor.
  *
- * Nunca interrumpe a quien lo llama: si el registro falla, solo se anota en consola.
+ * Nunca interrumpe a quien lo llama: si el registro falla, se anota en consola y se devuelve el error (null = ok).
  *
  * RUTA: src/lib/registrar-actividad.ts
  */
@@ -14,7 +14,7 @@ import { sesionVerificada } from '@/lib/sesion'
 import { supabaseServidor } from '@/lib/admin-api'
 
 export const TIPOS_ACTIVIDAD = [
-  'login', 'logout', 'pedido_creado', 'pedido_completado',
+  'login', 'logout', 'pedido_creado', 'pedido_completado', 'pedido_cancelado', 'pedido_reactivado',
   'plano_analizado', 'plano_actualizado', 'despiece_generado',
   'bom_iniciado', 'bom_completado',
   // Estados de FINANZAS y ALMACÉN de una partida de la explosión (src/app/api/bom/revisiones/compras)
@@ -32,7 +32,7 @@ export interface RegistroActividad {
   detalle?: Record<string, unknown>
 }
 
-export async function registrarActividad(registro: RegistroActividad) {
+export async function registrarActividad(registro: RegistroActividad): Promise<string | null> {
   try {
     const { error } = await supabaseServidor().from('activity_log').insert({
       tipo: registro.tipo,
@@ -43,8 +43,10 @@ export async function registrarActividad(registro: RegistroActividad) {
       detalle: registro.detalle || {},
     })
     if (error) console.error('[registrarActividad]', registro.tipo, error.message)
+    return error?.message ?? null
   } catch (err) {
     console.error('[registrarActividad]', registro.tipo, err)
+    return err instanceof Error ? err.message : 'error desconocido'
   }
 }
 

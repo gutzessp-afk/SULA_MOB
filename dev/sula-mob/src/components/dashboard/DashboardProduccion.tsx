@@ -41,7 +41,7 @@ import { useResumenBom } from '@/components/admin/EstadoBom';
 import { PanelBom } from '@/components/dashboard/PanelBom';
 import { EnVivo } from '@/components/EnVivo';
 import { useRealtimeAvances } from '@/hooks/useRealtimeAvances';
-import { ETIQUETA_ESTADO, estadoEntrega, fechaEntrega, fechaHoy, fechaLegible, ZONA_HORARIA, type EstadoEntrega } from '@/lib/entregas';
+import { ETIQUETA_ESTADO, estaCancelado, estadoEntrega, fechaEntrega, fechaHoy, fechaLegible, ZONA_HORARIA, type EstadoEntrega } from '@/lib/entregas';
 import { Bell, Calendar, Download, RefreshCw } from 'lucide-react';
 import type { ResumenDashboard } from '@/app/api/dashboard/resumen/route';
 
@@ -62,6 +62,7 @@ export interface Proyecto {
   created_at?: string;
   descripcion?: string;
   fecha_maxima?: string | null;
+  estados?: { nombre: string } | { nombre: string }[] | null;
 }
 
 export interface Area {
@@ -204,9 +205,16 @@ export function DashboardProduccion({ tema, fuente, avisos, campana }: {
   const saludo = useSaludo(fuente.nombre);
   const datosRecientes = useDatos(`${fuente.clave}avances-24h`, fuente.recientes);
 
-  const proyectos = useMemo(() => datosProyectos.datos ?? [], [datosProyectos.datos]);
+  // Los dados de baja (cancelados) no cuentan en nada
+  const proyectos = useMemo(() => (datosProyectos.datos ?? []).filter(p => !estaCancelado(p)), [datosProyectos.datos]);
   const areas = useMemo(() => datosAreas.datos ?? [], [datosAreas.datos]);
-  const avances = useMemo(() => datosAvances.datos ?? [], [datosAvances.datos]);
+  const avances = useMemo(() => {
+    const todos = datosAvances.datos ?? [];
+    if (!datosProyectos.datos || !datosProductos.datos) return todos;
+    const visibles = new Set(proyectos.map(p => p.id));
+    const fuera = new Set(datosProductos.datos.filter(x => !visibles.has(x.proyecto_id)).map(x => x.id));
+    return fuera.size ? todos.filter(f => !f.producto_id || !fuera.has(f.producto_id)) : todos;
+  }, [datosAvances.datos, datosProyectos.datos, datosProductos.datos, proyectos]);
   const actualizando = datosProyectos.actualizando || datosAreas.actualizando || datosAvances.actualizando || datosResumen.actualizando;
   const cargandoProyectos = datosProyectos.cargando;
 

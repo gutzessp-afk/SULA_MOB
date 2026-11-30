@@ -94,9 +94,9 @@ export function useDatos<T>(clave: string, cargar: () => Promise<T>) {
 
 /* ── Consultas compartidas entre pantallas: la misma clave se reutiliza ── */
 
-/** Todos los proyectos, del más nuevo al más viejo (dashboard y lista de proyectos) */
+/** Todos los proyectos, del más nuevo al más viejo, con su estado (los cancelados: estaCancelado() de entregas.ts) */
 export async function cargarProyectos<T>(): Promise<T[]> {
-  const { data, error } = await supabase.from('proyectos').select('*').order('created_at', { ascending: false })
+  const { data, error } = await supabase.from('proyectos').select('*, estados:estado_id ( nombre )').order('created_at', { ascending: false })
   if (error) throw new Error(error.message)
   return (data ?? []) as T[]
 }

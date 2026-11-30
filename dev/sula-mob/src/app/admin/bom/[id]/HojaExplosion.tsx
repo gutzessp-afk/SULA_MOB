@@ -230,7 +230,7 @@ interface Props {
   filtroInicial?: string;
   /** Perfil que ve la hoja (default admin). Los perfiles ERP solo editan su parte */
   perfil?: PerfilHoja;
-  /** Madera en "Subir archivos": todos los materiales (no solo los de madera) en la hoja y las descargas */
+  /** Madera: todos los materiales (no solo los de madera) en la hoja y las descargas */
   completa?: boolean;
   /** Avisa qué revisión se está viendo (la página de madera la usa para sus botones de descarga) */
   onVista?: (vista: { id: string; numero: number; estado: Revision['estado'] } | null) => void;

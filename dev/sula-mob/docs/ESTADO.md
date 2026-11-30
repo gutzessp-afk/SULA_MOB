@@ -46,6 +46,16 @@ Revisa en el código o pregunta a Gutz; si ya está, muévelo a la sección 1.
 
 ## 3. En curso
 
+### Tarea N: Madera v2 — Dar de baja reversible, Terminados y BOM 💣 (spec 30-nov-2026, sin SQL)
+- **Hecho (rama local `madera-v2`, commit aparte, SIN push ni deploy; los 🔴 siguen abiertos).** L y M quedaron en sus propios commits en la misma rama.
+- **Menú:** Dashboard · Proyectos · Terminados · BOM (bomba). `/madera/compras` y `/madera/subir` → `/madera/bom`.
+- **Baja reversible** (`src/lib/cancelar-proyecto.ts`): `POST /api/proyectos/{id}/cancelar` (admin, madera) pone `estado_id` = cancelado, Historial `pedido_cancelado` (guarda el estado anterior) y aviso a los admin; no borra nada; 409 si ya estaba cancelado o está al 100%. `POST …/reactivar` (solo admin) regresa el estado anterior (sin registro: `en_proceso`). Si el Historial o el aviso fallan, se dice en pantalla.
+- **Borrado definitivo:** nuevo `DELETE /api/proyectos/{id}` solo admin (los demás 403). Los botones del admin (Proyectos y Terminados) ya lo usan en vez de borrar con la llave pública; mismo texto y resultado. Sigue faltando RLS (C1).
+- **Cancelados fuera de:** Dashboard (los dos), Qué atender hoy, Proyectos, BOM (admin, /erp, madera; `GET /api/bom`), Mobi, alertas. Admin → Proyectos: filtro Activos / Cancelados y "Reactivar".
+- **BOM madera:** lista y hoja son los componentes del admin (`components/bom/ListaExplosiones.tsx`, `admin/bom/[id]/EspacioBom.tsx` con `perfil="madera"`). 4 números, interruptor Solo madera/Todos, "Subir archivo sin pedido" (ventana) y filtro "Sin alta" aparte (no entra en Todos, para que los contadores cuadren con el admin). La hoja trae todos los materiales (`completa`, como ya los veía en Subir archivos) y abre filtrada en Madera; **sus descargas traen todos los materiales**.
+- **⚠ Para Gutz:** 1) el **operador sigue viendo** los pedidos cancelados (su código no se tocó): si registra avances, el pedido cancelado avanza. 2) Historial guarda la baja en `activity_log`, pero la página Historial no lista ese tipo (tampoco los `bom_*`). 3) Si se cancela, reactiva y cancela el mismo pedido en menos de 10 min, el segundo aviso no se repite (regla de `avisarRol`). 4) A4 sigue abierto: la hoja completa hace más visible que madera puede editar compras/almacén de líneas que no son de madera.
+- **Verificado** con un intermediario local que lee la base real y bloquea toda escritura (no se tocó ningún pedido ni se mandó push): cancelar/reactivar completo (11→10→11 activos), 403/409, Terminados, filtros BOM = admin (11 y 11), pantalla de baja, reactivar y subir; HTML del admin igual (dashboard, terminados, bom, hoja; en Proyectos solo el filtro nuevo), 1440 y 390 px. Negro, Azul y Blanco (muestra). tsc, lint, build. **No probado:** escribir de verdad en la base (baja real, aviso real y push), borrado real por la ruta nueva, subir un archivo real sin alta (la API no cambió), login real y Mobi.
+
 ### Tarea M: Perfil de madera — Dashboard del admin + Proyectos (spec 30-nov-2026, sin SQL)
 - **⚠ DECISIÓN PARA GUTZ — 🗑 "Dar de baja" NO se habilitó para madera.** Hoy no da de baja: **borra** (`src/lib/eliminar-proyecto.ts`, DELETE de avances, componentes, partidas, retrasos, notificaciones, productos y el proyecto; no se puede deshacer). Por la regla 4.1 del spec, madera queda con ⚡ y 👁. Para habilitarlo, primero hacer una baja reversible (por ejemplo, estado `cancelado`, que `src/lib/entregas.ts` ya entiende) por ruta del servidor, con Historial y aviso a los admin. El borrado del admin sigue igual y sale **del navegador con la llave pública** (parte de C1): no hay ruta que responda 403, lo cierra RLS.
 - **Orden con la auditoría:** el spec pedía cerrar antes los 🔴. El 30-nov se comprobó que C1–C4 siguen abiertos y Gutz decidió "Madera ya, los 🔴 después". Los 🔴 siguen pendientes.
@@ -86,6 +96,8 @@ Revisa en el código o pregunta a Gutz; si ya está, muévelo a la sección 1.
 |---|---|
 | alertas, analizar-plano, bom/detalles, bom/exportar, bom/revisiones/lineas, catalogo/**, generar-matriz-corte, historial/**, matriz-corte-plano, plano-versiones, plantilla-despiece, proyectos/**, reportes/**, ver-plano, push | solo admin |
 | dashboard/resumen, madera/** (GET) | admin, madera |
+| proyectos/[id]/cancelar (POST) | admin, madera |
+| proyectos/[id] (DELETE), proyectos/[id]/reactivar (POST) | solo admin |
 | bom (GET), bom/revisiones (GET), bom/revisiones/excel, bom/recepciones | perfiles del BOM (admin, madera, compras, finanzas, almacén); madera solo lo suyo; almacén sin costos |
 | bom/revisiones/compras | por acción: OC (admin, madera, compras), pagos (admin, madera, finanzas), almacén (admin, madera, almacén), observaciones (admin, madera, compras, almacén); fechas de planta/recepción solo admin |
 | bom/revisiones/importar | excel: admin, madera, compras |
@@ -203,7 +215,8 @@ Reemplaza a `SPEC-explosion-v5-plantilla-v2-y-roles.md` (obsoleto: el pago ahora
 
 | Fecha | Agente | Qué hizo | Commit |
 |---|---|---|---|
-| 2026-11-30 | Claude local | Tarea M: madera con Dashboard del admin (naranja) y Proyectos (⚡ y 👁); sin Dar de baja porque borra de verdad; APIs solo lectura admin + madera | local, sin commit; 🔴 de la auditoría siguen abiertos |
+| 2026-11-30 | Claude local | Tarea N: madera v2 (baja reversible, Terminados, BOM como el admin), filtro Cancelados/Reactivar, borrado del admin por API | rama `madera-v2`, sin push |
+| 2026-11-30 | Claude local | Tarea M: madera con Dashboard del admin (naranja) y Proyectos (⚡ y 👁); sin Dar de baja porque borra de verdad; APIs solo lectura admin + madera | rama `madera-v2`, sin push; 🔴 de la auditoría siguen abiertos |
 | 2026-11-25 | Claude local | Tarea L: lector de pedidos con plantilla 3 y respaldo con IA (Groq) validado contra el texto; parse-pdf solo admin | local, sin commit; falta probar con Ped_2/Ped_5 reales |
 | 2026-11-24 | Claude local | Tarea K: Mobi detecta cambio de usuario entre pestañas (aviso + Recargar, 409 al enviar desfasado, BroadcastChannel) | local, sin commit |
 | 2026-11-24 | Claude local | Tarea J: chat con todos los perfiles (solo cuentas de Auth) y admin; sesión firmada (HMAC) + rol desde la base; proxy por perfil; ligas /ir/bom; usuarios no-Auth borrados | local, sin commit; falta SESSION_SECRET y service role en Vercel |

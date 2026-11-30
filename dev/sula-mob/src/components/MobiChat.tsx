@@ -37,8 +37,8 @@ interface Message {
 
 const SALUDO_RESPALDO = '¡Hola! 👋 Soy Mobi, tu asistente de SULA MOB. ¿En qué te puedo ayudar?';
 
-/** Hoja de explosión (admin, madera, ERP y "Subir archivos"): ahí Mobi va chico y se puede esconder */
-const RUTA_BOM = /\/bom\/[^/]+$|^\/madera\/subir/;
+/** Hoja de explosión (admin, madera y ERP): ahí Mobi va chico y se puede esconder */
+const RUTA_BOM = /\/bom\/[^/]+$/;
 
 /** Globito rojo con el total sin leer */
 function Globito({ n, className = '' }: { n: number; className?: string }) {

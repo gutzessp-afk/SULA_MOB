@@ -3,7 +3,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { cargarProyectos, useDatos } from '@/lib/cache-datos';
-import { eliminarProyecto } from '@/lib/eliminar-proyecto';
+import { borrarPedido, reactivarPedido } from '@/lib/pedidos-cliente';
 import { Plus, FileUp, FileText, Loader2, FolderPlus, ListFilter, Trash2, Pencil, Upload, X, Calendar, User, MapPin, Download } from 'lucide-react';
 import { limpiarHuerfanos, quitarPlan } from '@/lib/plan-almacen';
 import { usePlanes } from '@/hooks/usePlanes';
@@ -14,7 +14,7 @@ import { ListaProyectos, type Proyecto } from '@/components/proyectos/ListaProye
 import { VistaPedido, type ProductoDB } from '@/components/proyectos/VistaPedido';
 import { EnVivo } from '@/components/EnVivo';
 import { useRealtimeAvances } from '@/hooks/useRealtimeAvances';
-import { fechaEntrega as entregaDe } from '@/lib/entregas';
+import { estaCancelado, fechaEntrega as entregaDe } from '@/lib/entregas';
 import { registrarEnHistorial } from '@/lib/historial-cliente';
 
 interface PartidaItem {
@@ -37,7 +37,10 @@ export default function ProyectosPage() {
     return (data ?? []) as Area[];
   });
   // Los pedidos al 100% se van al módulo Terminados (/admin/terminados) y ya no salen aquí
-  const proyectos = useMemo(() => (listaProyectos ?? []).filter(p => (Number(p.progreso) || 0) < 100), [listaProyectos]);
+  const proyectos = useMemo(() => (listaProyectos ?? []).filter(p => (Number(p.progreso) || 0) < 100 && !estaCancelado(p)), [listaProyectos]);
+  // Dados de baja (reversible): filtro "Cancelados" con Reactivar
+  const cancelados = useMemo(() => (listaProyectos ?? []).filter(p => (Number(p.progreso) || 0) < 100 && estaCancelado(p)), [listaProyectos]);
+  const [verCancelados, setVerCancelados] = useState(false);
   // En vivo: cuando un operador registra piezas, las barras de avance se actualizan solas
   const enVivo = useRealtimeAvances(() => void fetchProyectos());
   const areasDisponibles = listaAreas ?? [];
@@ -148,11 +151,19 @@ export default function ProyectosPage() {
     if (!confirmacion) return;
 
     // Borra primero lo que depende del proyecto y comprueba que de verdad desapareció
-    const resultado = await eliminarProyecto(supabase, proyecto.id);
+    const resultado = await borrarPedido(proyecto.id);
     if (resultado.ok) quitarPlan(proyecto.id);
     await fetchProyectos();
     if (resultado.ok) alert(`El proyecto ${proyecto.codigo} se eliminó con todos sus registros.`);
     else alert('No se pudo eliminar el proyecto: ' + resultado.error);
+  };
+
+  const handleReactivar = async (proyecto: Proyecto) => {
+    if (!window.confirm(`¿Reactivar ${proyecto.codigo}? Vuelve a los pedidos activos con todo lo que tenía.`)) return;
+    const r = await reactivarPedido(proyecto.id);
+    await fetchProyectos();
+    if (!r.ok) alert('No se pudo reactivar: ' + r.error);
+    else if (r.avisos.length) alert(`${proyecto.codigo} se reactivó. ${r.avisos.join(' ')}`);
   };
 
   async function handleCrearProyecto(e: React.FormEvent) {
@@ -474,9 +485,25 @@ export default function ProyectosPage() {
         </div>
       </div>
 
+      {activeTab === 'lista' && (
+        <div className="flex gap-2" role="group" aria-label="Filtrar pedidos">
+          {[false, true].map(v => (
+            <button
+              key={String(v)}
+              type="button"
+              aria-pressed={verCancelados === v}
+              onClick={() => { setVerCancelados(v); setPagina(0); }}
+              className={`max-sm:min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold border transition-all ${verCancelados === v ? 'bg-blue-600/30 text-white border-blue-400/40' : 'bg-white/[0.05] text-white/60 border-white/10 hover:bg-white/[0.1]'}`}
+            >
+              {v ? `Cancelados (${cancelados.length})` : `Activos (${proyectos.length})`}
+            </button>
+          ))}
+        </div>
+      )}
+
       {activeTab === 'lista' ? (
         <ListaProyectos
-          proyectos={proyectos}
+          proyectos={verCancelados ? cancelados : proyectos}
           cargando={cargandoProyectos}
           busqueda={search}
           onBusqueda={setSearch}
@@ -486,7 +513,9 @@ export default function ProyectosPage() {
           planes={planes}
           avancePlan={avancePlan}
           ligaBom={p => `/admin/bom?proyecto=${p.id}`}
-          acciones={{ ver: p => void openVistaPedido(p), editar: openEditModal, planear: true, baja: p => void handleEliminarProyecto(p) }}
+          acciones={verCancelados
+            ? { ver: p => void openVistaPedido(p), reactivar: p => void handleReactivar(p) }
+            : { ver: p => void openVistaPedido(p), editar: openEditModal, planear: true, baja: p => void handleEliminarProyecto(p) }}
         />
       ) : (
         <div className="space-y-6">

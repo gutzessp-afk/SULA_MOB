@@ -4,64 +4,49 @@
  * ProyectosMadera.tsx
  * ───────────────────
  * La lista de Proyectos del admin (src/components/proyectos/ListaProyectos.tsx) para el área de madera:
- * solo ⚡ explosión y 👁 ver (solo lectura). Sin editar, fechas, nueva orden ni catálogo.
- * Sin "Dar de baja": hoy BORRA el pedido y todo lo suyo sin poder deshacerse
- * (src/lib/eliminar-proyecto.ts), así que no se habilita para madera (docs/ESTADO.md, Tarea M).
+ * 💣 BOM, 👁 ver (solo lectura) y 🗑 dar de baja. Sin editar, fechas, nueva orden ni catálogo.
+ * "Dar de baja" CANCELA (reversible, POST /api/proyectos/{id}/cancelar): no borra nada y un admin lo
+ * reactiva. El borrado definitivo es solo del admin.
  * Los datos salen solo de la API y se actualizan cada 30 s.
  *
  * RUTA: src/app/madera/proyectos/ProyectosMadera.tsx
  */
 
-import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { AlertCircle, Loader2, Trash2 } from 'lucide-react';
 import { TemaToggle } from '@/components/TemaToggle';
 import { EnVivo } from '@/components/EnVivo';
 import { useResumenBom } from '@/components/admin/EstadoBom';
-import type { AreaProgreso } from '@/components/ProgresoAreas';
 import { ListaProyectos, type Proyecto } from '@/components/proyectos/ListaProyectos';
-import { VistaPedido, type ProductoDB } from '@/components/proyectos/VistaPedido';
 import { useDatos } from '@/lib/cache-datos';
-import { cargarProyectosMadera, pedirApi } from '../api';
-
-interface Detalle { productos: ProductoDB[]; areas: AreaProgreso[] }
-
-/** "Ver pedido": pide partidas y avance por área al abrirse */
-function Ver({ pedido, onCerrar }: { pedido: Proyecto; onCerrar: () => void }) {
-  const [detalle, setDetalle] = useState<Detalle | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let vigente = true;
-    pedirApi<Detalle>(`/api/madera/proyectos/${pedido.id}`)
-      .then(d => { if (vigente) setDetalle(d); })
-      .catch(e => { if (vigente) setError(e instanceof Error ? e.message : 'No se pudo leer el pedido.'); });
-    return () => { vigente = false; };
-  }, [pedido.id]);
-  return (
-    <VistaPedido
-      tema="madera"
-      pedido={pedido}
-      productos={detalle?.productos ?? []}
-      areas={detalle?.areas}
-      cargando={!detalle && !error}
-      error={error}
-      onCerrar={onCerrar}
-    />
-  );
-}
+import { cancelarPedido } from '@/lib/pedidos-cliente';
+import { cargarProyectosMadera } from '../api';
+import { useRefresco } from '../useRefresco';
+import { VerPedido } from './VerPedido';
 
 export function ProyectosMadera({ verInicial }: { verInicial: string | null }) {
   const { datos, cargando, error, actualizadoEn, recargar } = useDatos('madera:proyectos', () => cargarProyectosMadera<Proyecto>());
-  // useDatos hace la primera carga; aquí solo se mantiene al día con la pestaña a la vista
-  useEffect(() => {
-    const siVisible = () => { if (document.visibilityState === 'visible') void recargar(); };
-    const cada = setInterval(siVisible, 30_000);
-    document.addEventListener('visibilitychange', siVisible);
-    return () => { clearInterval(cada); document.removeEventListener('visibilitychange', siVisible); };
-  }, [recargar]);
+  useRefresco(recargar);
   const resumenBom = useResumenBom({ periodica: true });
   const [busqueda, setBusqueda] = useState('');
   const [pagina, setPagina] = useState(0);
   const [verId, setVerId] = useState(verInicial);
+
+  const [baja, setBaja] = useState<Proyecto | null>(null);
+  const [cancelando, setCancelando] = useState(false);
+  const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(null);
+
+  const darDeBaja = async () => {
+    if (!baja || cancelando) return;
+    setCancelando(true);
+    const r = await cancelarPedido(baja.id);
+    setMensaje(r.ok
+      ? { ok: true, texto: [`${baja.codigo} se dio de baja. Un administrador lo puede reactivar.`, ...r.avisos].join(' ') }
+      : { ok: false, texto: `No se pudo dar de baja ${baja.codigo}: ${r.error}` });
+    setBaja(null);
+    setCancelando(false);
+    await recargar();
+  };
 
   // Igual que el admin: los pedidos al 100% están en Terminados
   const proyectos = useMemo(() => (datos ?? []).filter(p => (Number(p.progreso) || 0) < 100), [datos]);
@@ -86,6 +71,10 @@ export function ProyectosMadera({ verInicial }: { verInicial: string | null }) {
         </div>
       )}
 
+      {mensaje && (
+        <p role="status" className={`px-4 py-3 rounded-xl border text-sm ${mensaje.ok ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-300' : 'border-red-400/30 bg-red-500/10 text-red-300'}`}>{mensaje.texto}</p>
+      )}
+
       <ListaProyectos
         tema="madera"
         proyectos={proyectos}
@@ -96,10 +85,25 @@ export function ProyectosMadera({ verInicial }: { verInicial: string | null }) {
         onPagina={setPagina}
         resumenBom={resumenBom}
         ligaBom={p => (resumenBom[p.id] ? `/madera/bom/${resumenBom[p.id].id}` : null)}
-        acciones={{ ver: p => setVerId(p.id) }}
+        acciones={{ ver: p => setVerId(p.id), baja: p => { setMensaje(null); setBaja(p); } }}
       />
 
-      {viendo && <Ver key={viendo.id} pedido={viendo} onCerrar={() => setVerId(null)} />}
+      {viendo && <VerPedido key={viendo.id} pedido={viendo} onCerrar={() => setVerId(null)} />}
+
+      {baja && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" role="alertdialog" aria-modal="true" aria-labelledby="baja-titulo" onKeyDown={e => { if (e.key === 'Escape' && !cancelando) setBaja(null); }}>
+          <div className="w-full max-w-md rounded-[20px] border border-white/20 bg-[#0d1117] p-5 sm:p-6 shadow-2xl space-y-4">
+            <h2 id="baja-titulo" className="text-base font-bold text-white">¿Dar de baja {[baja.codigo, baja.referencia_sucursal || baja.nombre].filter(Boolean).join(' · ')}?</h2>
+            <p className="text-sm text-white/65">Dejará de aparecer en los pedidos activos. Un administrador lo puede reactivar.</p>
+            <div className="flex justify-end gap-3">
+              <button type="button" autoFocus disabled={cancelando} onClick={() => setBaja(null)} className="min-h-[44px] px-5 rounded-xl text-sm font-semibold text-white/60 hover:text-white hover:bg-white/10 disabled:opacity-50">Cancelar</button>
+              <button type="button" disabled={cancelando} onClick={() => void darDeBaja()} className="min-h-[44px] px-5 rounded-xl bg-red-600 hover:bg-red-500 text-sm font-bold text-white inline-flex items-center gap-2 disabled:opacity-50">
+                {cancelando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />} Dar de baja
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

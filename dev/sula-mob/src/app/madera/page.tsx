@@ -6,7 +6,6 @@
  * El mismo Dashboard de producción del admin (src/components/dashboard/DashboardProduccion.tsx) con los
  * colores de madera y ligas a /madera. Datos solo por la API: /api/dashboard/resumen,
  * /api/madera/proyectos, /api/madera/avance y /api/bom?resumen=1.
- * Lo que antes era esta pantalla (compras y almacén) está en /madera/compras.
  *
  * RUTA: src/app/madera/page.tsx
  */

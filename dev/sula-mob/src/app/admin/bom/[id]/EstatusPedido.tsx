@@ -37,13 +37,15 @@ function fechaCorta(iso: string | null | undefined): string {
 }
 
 export function EstatusPedido({
-  motivos: motivosIniciales, notas: notasIniciales, editable, explosionId, onGuardar,
+  motivos: motivosIniciales, notas: notasIniciales, editable, reportes = true, explosionId, onGuardar,
 }: {
   explosionId: string;
   motivos: MotivoBloqueo[];
   notas: string;
   /** false = solo lectura (explosión ya iniciada o terminada) */
   editable: boolean;
+  /** Botones del reporte de problemas (la API solo se lo da al admin) */
+  reportes?: boolean;
   onGuardar: (motivos: MotivoLocal[], notas: string) => Promise<boolean>;
 }) {
   const [motivos, setMotivos] = useState<MotivoLocal[]>(motivosIniciales);
@@ -144,6 +146,7 @@ export function EstatusPedido({
         <div className="flex items-center gap-2 flex-wrap">
           {guardando && <Loader2 className="w-4 h-4 text-blue-400 animate-spin" aria-label="Guardando" />}
           <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold ${estado.css}`}>{estado.icono}{estado.txt}</span>
+          {reportes && (<>
           <span className="text-xs text-white/45">Reporte de problemas:</span>
           <a
             href={urlReporte('pdf')}
@@ -161,6 +164,7 @@ export function EstatusPedido({
           >
             <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
           </a>
+          </>)}
         </div>
       </div>
 

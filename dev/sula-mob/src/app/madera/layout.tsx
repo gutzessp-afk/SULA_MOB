@@ -6,10 +6,9 @@
  * La cuenta con rol "madera" entra aquí en lugar de /admin. Mismo menú lateral que el panel de
  * administrador (src/app/admin/layout.tsx), en tonos madera (ámbar):
  *   · Dashboard         (/madera)           → el Dashboard de producción del admin, en colores de madera
- *   · Proyectos         (/madera/proyectos) → lista de pedidos: explosión y ver (solo lectura)
- *   · Compras y almacén (/madera/compras)   → compras y almacén de los pedidos de madera; sus tarjetas
- *                                             abren la explosión en modo compras (/madera/bom/[id])
- *   · Subir archivos    (/madera/subir)     → arrastrar el Excel de la explosión o el PDF de la orden de compra
+ *   · Proyectos         (/madera/proyectos) → lista de pedidos: BOM, ver (solo lectura) y dar de baja (reversible)
+ *   · Terminados        (/madera/terminados) → pedidos al 100% en solo lectura
+ *   · BOM 💣             (/madera/bom)        → explosiones como las del admin, con los permisos de madera
  * Se ven en vivo las explosiones que inicia el administrador con sus REV-xx; de los materiales,
  * solo los de Clasificación = Madera (GET /api/bom y las hojas filtran en el servidor).
  * src/proxy.ts no la deja entrar a /admin ni a /operator; las API de admin la rechazan.
@@ -22,7 +21,7 @@ import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ArrowLeftRight, FolderKanban, LayoutGrid, LogOut, Menu, PanelLeftClose, PanelLeftOpen, ShoppingCart, Trees, Upload, X } from 'lucide-react';
+import { ArrowLeftRight, Bomb, CircleCheckBig, FolderKanban, LayoutGrid, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Trees, X } from 'lucide-react';
 import { logoutAction } from '@/app/(auth)/login/actions';
 import { limpiarCache } from '@/lib/cache-datos';
 import { avisarSesion, borrarMobiDe } from '@/lib/sesion-canal';
@@ -32,8 +31,8 @@ import { sesionPanel, type SesionPanel } from './actions';
 const MENU = [
   { name: 'Dashboard', href: '/madera', icon: LayoutGrid, activoEn: (r: string) => r === '/madera' },
   { name: 'Proyectos', href: '/madera/proyectos', icon: FolderKanban, activoEn: (r: string) => r.startsWith('/madera/proyectos') },
-  { name: 'Compras y almacén', href: '/madera/compras', icon: ShoppingCart, activoEn: (r: string) => r.startsWith('/madera/compras') || r.startsWith('/madera/bom') },
-  { name: 'Subir archivos', href: '/madera/subir', icon: Upload, activoEn: (r: string) => r.startsWith('/madera/subir') },
+  { name: 'Terminados', href: '/madera/terminados', icon: CircleCheckBig, activoEn: (r: string) => r.startsWith('/madera/terminados') },
+  { name: 'BOM', href: '/madera/bom', icon: Bomb, activoEn: (r: string) => r.startsWith('/madera/bom') },
 ];
 
 export default function MaderaLayout({ children }: { children: React.ReactNode }) {

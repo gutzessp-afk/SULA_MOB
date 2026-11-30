@@ -211,6 +211,8 @@ Revisión dentro de cada ruta con la sesión verificada (firma + rol de la base)
 | parse-pdf | POST | sí | admin | sí |
 | plano-versiones | GET, POST | sí | admin | sí |
 | plantilla-despiece | GET, PATCH, DELETE | sí | admin | sí |
+| proyectos/[id]/cancelar | POST | sí | admin, madera | sí |
+| proyectos/[id] · proyectos/[id]/reactivar | DELETE · POST | sí | admin | sí |
 | proyectos/desde-pedido, proyectos/[id]/reporte, proyectos/[id]/seguimiento | POST · GET | sí | admin | sí |
 | push | POST, PATCH, DELETE | sí | admin | sí |
 | reportes/incidencias, reportes/produccion | GET | sí | admin | sí |

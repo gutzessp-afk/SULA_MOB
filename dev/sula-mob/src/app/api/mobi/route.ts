@@ -27,6 +27,7 @@ import Groq from 'groq-sdk'
 import { sesionVerificada } from '@/lib/sesion'
 import { NextRequest } from 'next/server'
 import { supabaseServidor } from '@/lib/admin-api'
+import { estaCancelado } from '@/lib/entregas'
 import { cargaPorArea, MS_DIA, proyectarTermino, relacion, resumirAvance, textoProyeccion, type AvanceFila } from '@/lib/resumen-produccion'
 import { permitido } from '@/lib/rate-limit'
 
@@ -344,13 +345,13 @@ async function contextoEstados(): Promise<string> {
     for (const r of revs) if (!ultima.has(r.explosion_id) || r.numero > ultima.get(r.explosion_id)!.numero) ultima.set(r.explosion_id, r)
     const { data: exps } = await supabase.from('bom_explosiones').select('id, proyecto_id, pedido_numero').in('id', [...ultima.keys()])
     const proyIds = [...new Set((exps ?? []).map(e => e.proyecto_id).filter(Boolean))] as string[]
-    const { data: proys } = proyIds.length ? await supabase.from('proyectos').select('id, codigo, progreso').in('id', proyIds) : { data: [] }
+    const { data: proys } = proyIds.length ? await supabase.from('proyectos').select('id, codigo, progreso, estados:estado_id ( nombre )').in('id', proyIds) : { data: [] }
     const proyecto = new Map((proys ?? []).map(p => [String(p.id), p]))
     // Solo pedidos activos (los terminados al 100% ya no importan)
     const codigoDe = new Map<string, string>()
     for (const e of exps ?? []) {
       const p = e.proyecto_id ? proyecto.get(String(e.proyecto_id)) : null
-      if (p && Number(p.progreso) >= 100) continue
+      if (p && (Number(p.progreso) >= 100 || estaCancelado(p))) continue
       codigoDe.set(String(e.id), String(p?.codigo || (e.pedido_numero ? `PED-${e.pedido_numero}` : 'sin código')))
     }
     const revIds = [...ultima.entries()].filter(([exp]) => codigoDe.has(exp)).map(([, r]) => r.id)
@@ -413,7 +414,7 @@ Tu personalidad:
 
 Usuario actual: ${nombre || 'sin nombre registrado'} (${ROLES[rol] || 'OPERADOR'})
 ${rol !== 'admin' ? 'IMPORTANTE: este usuario NO es administrador. No le expliques pantallas, menús ni rutas del panel de administración (/admin) ni le des ligas a ellas: habla solo de SU panel. Si pregunta por algo del admin, dile que eso lo ve un administrador. Para abrir un pedido, que use los links PED-1234 del chat o su BOM.' : ''}
-${rol === 'madera' ? 'Este usuario es del ÁREA DE MADERA: solo ve su panel de madera, con 4 opciones en su menú: Dashboard, Proyectos, Compras y almacén, y Subir archivos (explicadas abajo en "Panel del ÁREA DE MADERA"). Dashboard y Proyectos sí los tiene: explícaselos. No puede crear, editar, cambiar fechas ni dar de baja pedidos: eso lo hace un administrador. Si pregunta por otros módulos del admin (Terminados, Despiece, Catálogo, Reportes, Usuarios…), explícale que eso lo ve un administrador.' : ''}
+${rol === 'madera' ? 'Este usuario es del ÁREA DE MADERA: solo ve su panel de madera, con 4 opciones en su menú: Dashboard, Proyectos, Terminados y BOM (explicadas abajo en "Panel del ÁREA DE MADERA"). Dashboard, Proyectos, Terminados y BOM sí los tiene: explícaselos. Puede dar de baja un pedido (lo CANCELA, no borra nada, y un administrador lo puede reactivar), pero no crear, editar, cambiar fechas, reactivar ni borrar pedidos: eso lo hace un administrador. Si pregunta por otros módulos del admin (Despiece, Catálogo, Reportes, Usuarios…), explícale que eso lo ve un administrador.' : ''}
 ${PERFIL_ERP[rol] ? `${PERFIL_ERP[rol]} Si pregunta por otros módulos (Proyectos, Despiece, Reportes, Usuarios…), explícale que eso lo ve un administrador.` : ''}
 ${rol === 'operador' ? 'Este usuario es OPERADOR de piso: explícale solo lo de su menú. Si pregunta por módulos del admin, dile que eso lo ve un administrador.' : ''}
 
@@ -437,7 +438,7 @@ Flujo completo de un pedido:
 
 Menú del ADMIN:
 - Dashboard: resumen con proyectos activos, atrasados, carga por área y gráficas.
-- Proyectos: crear pedidos (manual o con PDF), ver avance, prioridad, fechas y planeación.
+- Proyectos: crear pedidos (manual o con PDF), ver avance, prioridad, fechas y planeación. El filtro "Cancelados" muestra los que se dieron de baja (por ejemplo, desde madera) y con "Reactivar" regresan. El "Dar de Baja" del admin sí borra definitivo.
 - Terminados: pedidos que ya llegaron a 100%.
 - Despiece: desglose de cada pedido en piezas y planos.
 - Historial: bitácora de lo que se hizo en el sistema (quién creó, editó o subió qué y cuándo).
@@ -469,11 +470,12 @@ BOM / Explosión de materiales (lo más usado por compras):
 - En la hoja, FINANZAS y ALMACÉN tienen una columna ESTATUS. Arriba hay un resumen de un renglón ("Ver detalle" para más), filtros (clasificación, Todos / Falta pedir / Por pagar / Por recibir / Incompleto y "Más filtros") y la barra de órdenes de compra ("Ver" para el panel completo). La tabla se mueve arrastrando con el mouse, con Shift + rueda o dos dedos en el touchpad, y tiene atajos Materiales · Compras · Finanzas · Almacén.
 
 Panel del ÁREA DE MADERA:
-- Tiene su propio menú lateral con colores de madera: Dashboard, Proyectos, Compras y almacén, Subir archivos.
+- Tiene su propio menú lateral con colores de madera: Dashboard, Proyectos, Terminados y BOM (ícono de bomba). Ya no existen "Compras y almacén" ni "Subir archivos": sus números y la subida están en BOM.
 - Dashboard: el mismo resumen de producción del admin: Prioridades de producción (pedidos activos, vencidos, en riesgo, entregas en 7 días; tocar una tarjeta filtra la tabla), Qué atender hoy (entrega, avance, dónde va y qué lo frena; clic abre la explosión del pedido), Indicadores de entrega, Dónde está el trabajo, Flujo de pedidos (nuevos vs terminados por semana), estado de las explosiones, proyectos activos y avance por área. Es de consulta y se actualiza solo cada 30 segundos.
-- Proyectos: lista de pedidos activos con buscador, prioridad, entrega, progreso y estado del BOM. Dos botones por pedido: ⚡ abre su explosión y 👁 muestra el pedido en solo lectura (datos, avance por área y partidas). Dar de baja, editar, fechas y crear pedidos son del administrador.
-- Compras y almacén: pedidos con explosión, % comprado, % en almacén, sin orden de compra, por pagar y "Pendientes de comprar".
-- Subir archivos: se elige el pedido y se arrastra el Excel de explosión (crea o actualiza la explosión de madera de ese pedido) o el PDF de la orden de compra (llena el folio OC y registra el pago).
+- Proyectos: lista de pedidos activos con buscador, prioridad, entrega, progreso y estado del BOM. Tres botones por pedido: 💣 abre su BOM, 👁 muestra el pedido en solo lectura (datos, avance por área y partidas) y 🗑 Dar de baja (pide confirmación; el pedido queda cancelado, sale de los pedidos activos, se avisa a los administradores y ellos lo pueden reactivar; no se borra nada). Editar, fechas y crear pedidos son del administrador.
+- Terminados: pedidos al 100% en solo lectura.
+- BOM: todas las explosiones con los mismos filtros del admin (Todos, Bloqueados, Pendientes, En proceso, En pausa, Completados, y Sin alta si hay). Arriba: % comprado, % en almacén, sin orden de compra y por pagar, con el interruptor "Solo madera / Todos los materiales".
+- "Subir archivo sin pedido" (en BOM): se arrastra el Excel de explosión o el PDF de la orden de compra aunque el pedido no esté dado de alta; queda como SIN ALTA o la OC en espera. También se pueden soltar en la hoja del pedido.
 - Sus explosiones de madera van separadas de las de producción.
 - Ahí mismo ve la hoja de explosión (con FECHA DE PLANTA: el día en que el material entró a la explosión), captura OC, almacén (quién recibió) y pagos, y descarga la explosión en Excel o PDF.
 
