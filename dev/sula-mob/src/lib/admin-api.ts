@@ -26,6 +26,11 @@ export async function esAdmin(): Promise<boolean> {
 /** Roles que ven el BOM (explosiones): lista, hoja y descargas */
 export const ROLES_BOM = ['admin', 'madera', 'compras', 'finanzas', 'almacen'] as const
 
+/** Lectura de producción (Dashboard y Proyectos): admin y el área de madera */
+export async function puedeVerProduccion(): Promise<boolean> {
+  return ['admin', 'madera'].includes((await rolSesion()) ?? '')
+}
+
 /** Perfiles ERP (panel /erp): solo Dashboard y BOM */
 export const ROLES_ERP = ['compras', 'finanzas', 'almacen'] as const
 

@@ -14,6 +14,10 @@ interface Props {
   areas: { id: string; nombre: string }[]
   /** Avance (0 a 100) de cada proyecto en cada área: clave "proyecto|área"; sin clave = el área no aplica */
   celdas: Map<string, number>
+  /** A dónde lleva cada pedido */
+  ligaPedido?: (id: string) => string
+  /** Clase del color del código */
+  colorCodigo?: string
 }
 
 const ESCALA: [number, string, string][] = [
@@ -27,7 +31,7 @@ const ESCALA: [number, string, string][] = [
 const fondo = (v: number) => ESCALA.find(([min]) => v >= min)![1]
 
 /** Mapa de calor proyecto × área: de un vistazo se ve dónde va bien cada pedido y dónde se atoró */
-export function HeatMatrix({ proyectos, areas, celdas }: Props) {
+export function HeatMatrix({ proyectos, areas, celdas, ligaPedido = id => `/admin/proyectos/${id}`, colorCodigo = 'text-blue-300' }: Props) {
   if (!proyectos.length) return <p className="py-8 text-center text-xs text-white/40">No hay proyectos que mostrar.</p>
 
   return (
@@ -45,8 +49,8 @@ export function HeatMatrix({ proyectos, areas, celdas }: Props) {
           <tbody>
             {proyectos.map(p => (
               <tr key={p.id}>
-                <th scope="row" className="sticky left-0 z-10 bg-[#0b0f17]/90 px-2 text-left font-mono font-bold text-blue-300 whitespace-nowrap">
-                  <Link href={`/admin/proyectos/${p.id}`} className="hover:underline" title={p.nombre}>{p.codigo}</Link>
+                <th scope="row" className={`sticky left-0 z-10 bg-[#0b0f17]/90 px-2 text-left font-mono font-bold whitespace-nowrap ${colorCodigo}`}>
+                  <Link href={ligaPedido(p.id)} className="hover:underline" title={p.nombre}>{p.codigo}</Link>
                 </th>
                 {areas.map(a => {
                   const v = celdas.get(`${p.id}|${a.id}`)

@@ -5,7 +5,7 @@
  * ──────────────────────
  * Barras agrupadas de las últimas 8 semanas: pedidos Nuevos (dados de alta) contra
  * Terminados (llegaron a 100 %). Responde si se saca más de lo que entra o se está juntando.
- * Tooltip: "Semana del 17 nov · 2 nuevos · 1 terminado". Azul = nuevo, verde = terminado.
+ * Tooltip: "Semana del 17 nov · 2 nuevos · 1 terminado". Azul (naranja en madera) = nuevo, verde = terminado.
  * Recharts pesa bastante: el dashboard lo carga con next/dynamic.
  *
  * RUTA: src/components/dashboard/NuevosVsTerminados.tsx
@@ -13,7 +13,7 @@
 
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useTema } from '@/components/TemaToggle';
-import { paletaDe } from '@/components/dashboard/paleta';
+import { paletaDe, type TemaPanel } from '@/components/dashboard/paleta';
 
 export interface Semana {
   /** Lunes de la semana, AAAA-MM-DD */
@@ -37,8 +37,8 @@ function Globo({ active, payload }: { active?: boolean; payload?: { payload: Sem
   );
 }
 
-export default function NuevosVsTerminados({ datos }: { datos: Semana[] }) {
-  const p = paletaDe(useTema());
+export default function NuevosVsTerminados({ datos, tema = 'admin' }: { datos: Semana[]; tema?: TemaPanel }) {
+  const p = paletaDe(useTema(), tema);
   return (
     <ResponsiveContainer width="100%" height="100%" minHeight={180}>
       <BarChart data={datos} margin={{ top: 6, right: 4, left: 0, bottom: 0 }} barGap={3} barCategoryGap="24%">

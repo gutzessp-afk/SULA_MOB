@@ -5,7 +5,7 @@
 > - **Al terminar** (o si te vas a quedar sin tokens o contexto): actualiza las secciones "En curso", "Siguiente paso exacto" y "Bitácora", y haz commit **aunque el trabajo vaya a medias**.
 > - Nunca dejes cambios sin commit y sin nota aquí. El siguiente agente no ve tu conversación, **solo ve el repo**.
 
-**Última actualización:** 2026-11-19 · Claude local
+**Última actualización:** 2026-11-30 · Claude local
 
 ---
 
@@ -46,6 +46,26 @@ Revisa en el código o pregunta a Gutz; si ya está, muévelo a la sección 1.
 
 ## 3. En curso
 
+### Tarea M: Perfil de madera — Dashboard del admin + Proyectos (spec 30-nov-2026, sin SQL)
+- **⚠ DECISIÓN PARA GUTZ — 🗑 "Dar de baja" NO se habilitó para madera.** Hoy no da de baja: **borra** (`src/lib/eliminar-proyecto.ts`, DELETE de avances, componentes, partidas, retrasos, notificaciones, productos y el proyecto; no se puede deshacer). Por la regla 4.1 del spec, madera queda con ⚡ y 👁. Para habilitarlo, primero hacer una baja reversible (por ejemplo, estado `cancelado`, que `src/lib/entregas.ts` ya entiende) por ruta del servidor, con Historial y aviso a los admin. El borrado del admin sigue igual y sale **del navegador con la llave pública** (parte de C1): no hay ruta que responda 403, lo cierra RLS.
+- **Orden con la auditoría:** el spec pedía cerrar antes los 🔴. El 30-nov se comprobó que C1–C4 siguen abiertos y Gutz decidió "Madera ya, los 🔴 después". Los 🔴 siguen pendientes.
+- **Hecho (local, sin commit, sin desplegar):** menú Dashboard · Proyectos · Compras y almacén · Subir archivos. `/madera` = Dashboard del admin en naranja; `/madera/proyectos` (`?ver=<id>` abre un pedido); `/madera/compras` = el Dashboard anterior, movido sin cambios.
+- **Componentes compartidos** (salieron de las páginas del admin): `components/dashboard/DashboardProduccion.tsx` (`tema`, `fuente`), `components/proyectos/ListaProyectos.tsx` (`acciones`: el botón que no viene no se dibuja), `components/proyectos/VistaPedido.tsx`. El "Ver" del admin es una ventana, no una pantalla, así que madera usa la misma (más avance por área) y no hizo falta `/madera/proyectos/[id]`. Colores: `data-perfil="madera"` en `tema.css`.
+- **API:** `GET /api/dashboard/resumen`, `/api/madera/proyectos`, `/api/madera/proyectos/[id]`, `/api/madera/avance` → admin y madera (los demás 403); sin precios ni `pin_hash`. Madera no lee tablas ni abre Realtime en estas dos pantallas: consulta cada 30 s ("En vivo" = la última consulta respondió). `proxy.ts` no cambió de reglas (ya cubría `/madera/**`).
+- **Diferencias a propósito:** sin campana (la línea de avisos nuevos sí, con SUS avisos; se ven en Mobi → Avisos); sin liga a Terminados; el CSV se quedó (mismos datos de la pantalla, sin dinero); pedido sin explosión → ⚡ apagado y el clic del dashboard abre el pedido. La barra de avance normal es café para no confundirse con el ámbar de "en riesgo". Al cerrar sesión, madera ya borra la caché del navegador.
+- **Verificado** (cookies firmadas de prueba, solo lectura): tsc, lint, build; resumen de madera = el del admin (11 activos, 5 vencidos); 403 a compras, finanzas, almacén, operador y sin sesión; como madera, `desde-pedido`, `parse-pdf`, `catalogo` y `seguimiento` → 403, escribir en `/api/madera/**` → 405, `/admin/**` → `/madera`; 0 ligas a /admin; 0 peticiones a Supabase desde el navegador en Dashboard y Proyectos; clic en pedido → `/madera/bom/…`; HTML de Dashboard y Proyectos del admin (1440 y 390 px, y "Ver") igual al de antes; Compras y almacén igual al Dashboard anterior; Negro, Azul y Blanco en 1440 y 390 px sin scroll lateral. **No probado:** login real de brayanh y las respuestas nuevas de Mobi.
+- **Editar y fechas** del admin no tienen ruta de API (editar escribe con la llave pública; el plan vive en localStorage): tampoco hay 403 que probar; lo cierra C1.
+
+### Tarea L: Lector de pedidos que se adapta a plantillas nuevas (respaldo con IA)
+- **Orden de lectores** (`src/app/api/parse-pdf/route.ts`, se queda con el primero que saque número + ≥ 1 partida con clave, y lo dice en `metodo`): 1 `plantilla-original` y 2 `plantilla-watts` (parseText, sin cambios: en el diff solo cambió el `return` final) · 3 `plantilla-3` (partidas con campos separados por espacios, en orden unidad-cantidad-precio-importe-clave-descripción o cantidad-unidad-clave-descripción) · 4 `ia` (`src/lib/pedido-ia.ts`, Groq con la misma `GROQ_API_KEY` de Mobi, temperature 0, solo JSON). Si nada funciona: lo de siempre (lo que sacó el lector 1–2, o "No se reconoció el formato del pedido") y el error real en consola.
+- **La IA no puede inventar:** número solo dígitos (se rellena a 4), fechas válidas, y cada partida necesita clave SULA que esté TAL CUAL en el texto del PDF, cantidad > 0 y descripción; lo demás se descarta y se avisa. Máx. 15,000 caracteres (si se recorta, se avisa).
+- **Pantalla:** Proyectos ("Cargar Pedido PDF") y el arrastre del Dashboard (`SoltarPedido`) muestran "⚠ Plantilla nueva leída con IA. Revisa número, fechas y partidas antes de crear la orden." cuando `metodo === 'ia'`. Nada se crea solo. `/madera/subir` no lee pedidos.
+- **`/api/parse-pdf` ahora es solo admin** (antes no revisaba sesión; con la IA gastaría cuota de Groq). Sus dos usuarios son pantallas del admin.
+- **Confidencialidad (autorizado por Gutz):** con plantilla desconocida, el TEXTO del pedido (cliente, sucursal, claves, descripciones) se manda a Groq. Nunca el PDF ni planos, y solo cuando los lectores 1–3 fallan.
+- **Verificado:** con pedidos de prueba (datos inventados): plantilla 3 → PED-0005, 3 partidas; columnas en otro orden → IA real de Groq, 3 partidas, fechas, sucursal y quién elaboró correctos; IA simulada con una clave inventada → esa partida se descarta; sin `GROQ_API_KEY` → error claro; almacén → 403. tsc, lint, build.
+- **25-nov, Ped_5.pdf real ("No se reconoció"):** la causa era la detección de la plantilla Watts: buscaba GRUPO AVANT en TODO el texto y en Ped_5 ese es el cliente final (renglón bajo el número), así que no corría `leerEncabezadoWatts` y el número "5" no se leía. Ahora el emisor se busca en el bloque "Elaborado por:" (`RE_EMISOR_WATTS`); la nota ya era opcional y los espacios se recortan. La IA sí había entrado, pero Groq regresó la clave con la cantidad pegada (`1.000.000.002-1-0073-0006`) y cantidad null → la validación las descartó (bien). Se le explicó al prompt el formato pegado y que la dirección del emisor no es la referencia, y si la clave termina en `d-d-dddd-dddd` se toma esa.
+- **Probado con los PDF reales de `~/PRUEBAS` y el mismo pdf-parse 1.1.1 de la ruta:** Ped_5 → `plantilla-watts`, PED-0005, Guillermo Ramirez, 2026-11-19 / 2026-11-23, MUESTRAS DUNKIN II, 3 partidas con cantidad 1. Contra el código anterior (HEAD): Ped_3511, Pedido_7, pedido watts 3 y los viejos 3517, 3518, 3521, 3522, 3527, 3529 salen **idénticos**. El respaldo de IA con el texto de Ped_5 también da el resultado correcto. No estaba `Ped_2.pdf` (pedido watts 3 y Pedido_7 son de la misma plantilla y salen igual). Rarezas que ya existían y no cambian: 3518 lee "elaborado por" como la nota y 3522 sale sin fecha de entrega.
+
 ### Tarea K: Chat de Mobi — siempre con el usuario correcto (cambio de sesión entre pestañas)
 - **Causa de la captura 2:** dos pestañas del mismo navegador comparten la cookie; el menú se quedó con almacén y Mobi ya preguntaba con madera. No había mensajes cruzados en la base.
 - **Hecho (local, sin commit, sin SQL):** los layouts (admin, /erp, /madera) pasan `usuarioPagina` a MobiChat; todas las respuestas de `/api/chat/*` traen `yo`. Si no coinciden (o llega `BroadcastChannel('sula-sesion')` desde el login/logout de otra pestaña) Mobi vacía su estado, deja de mostrar mensajes, avisos y caja de texto, y pone a todo lo ancho "Cambiaste de usuario en otra pestaña (ahora eres …) [Recargar]" o "Se cerró la sesión [Ir al login]". `POST /api/chat/mensajes` exige `usuarioPagina` = sesión, si no → 409 y no guarda. Sonido por usuario (`mobi_sonido:<id>`); al cerrar sesión se borran las claves `mobi_*` de ese usuario. (Mobi no guarda borradores ni otras claves.)
@@ -64,7 +84,8 @@ Revisa en el código o pregunta a Gutz; si ya está, muévelo a la sección 1.
 
 | Ruta | Quién |
 |---|---|
-| alertas, analizar-plano, bom/detalles, bom/exportar, bom/revisiones/lineas, catalogo/**, dashboard/resumen, generar-matriz-corte, historial/**, matriz-corte-plano, plano-versiones, plantilla-despiece, proyectos/**, reportes/**, ver-plano, push | solo admin |
+| alertas, analizar-plano, bom/detalles, bom/exportar, bom/revisiones/lineas, catalogo/**, generar-matriz-corte, historial/**, matriz-corte-plano, plano-versiones, plantilla-despiece, proyectos/**, reportes/**, ver-plano, push | solo admin |
+| dashboard/resumen, madera/** (GET) | admin, madera |
 | bom (GET), bom/revisiones (GET), bom/revisiones/excel, bom/recepciones | perfiles del BOM (admin, madera, compras, finanzas, almacén); madera solo lo suyo; almacén sin costos |
 | bom/revisiones/compras | por acción: OC (admin, madera, compras), pagos (admin, madera, finanzas), almacén (admin, madera, almacén), observaciones (admin, madera, compras, almacén); fechas de planta/recepción solo admin |
 | bom/revisiones/importar | excel: admin, madera, compras |
@@ -182,6 +203,8 @@ Reemplaza a `SPEC-explosion-v5-plantilla-v2-y-roles.md` (obsoleto: el pago ahora
 
 | Fecha | Agente | Qué hizo | Commit |
 |---|---|---|---|
+| 2026-11-30 | Claude local | Tarea M: madera con Dashboard del admin (naranja) y Proyectos (⚡ y 👁); sin Dar de baja porque borra de verdad; APIs solo lectura admin + madera | local, sin commit; 🔴 de la auditoría siguen abiertos |
+| 2026-11-25 | Claude local | Tarea L: lector de pedidos con plantilla 3 y respaldo con IA (Groq) validado contra el texto; parse-pdf solo admin | local, sin commit; falta probar con Ped_2/Ped_5 reales |
 | 2026-11-24 | Claude local | Tarea K: Mobi detecta cambio de usuario entre pestañas (aviso + Recargar, 409 al enviar desfasado, BroadcastChannel) | local, sin commit |
 | 2026-11-24 | Claude local | Tarea J: chat con todos los perfiles (solo cuentas de Auth) y admin; sesión firmada (HMAC) + rol desde la base; proxy por perfil; ligas /ir/bom; usuarios no-Auth borrados | local, sin commit; falta SESSION_SECRET y service role en Vercel |
 | 2026-11-24 | Claude local | Tarea I: chat con mío/del otro calculado en el servidor, burbujas con avatar y nombre, sonido de mensajes y avisos | local, sin commit |

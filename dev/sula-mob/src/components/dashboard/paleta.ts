@@ -38,7 +38,16 @@ const PALETAS: Record<Tema, Paleta> = {
   },
 };
 
-export const paletaDe = (tema: Tema) => PALETAS[tema];
+/** Área de madera: naranja en vez de azul. Los colores de estado (verde, ámbar, rojo) no cambian */
+const BARRA_MADERA: Record<Tema, Pick<Paleta, 'barra' | 'barraSuave'>> = {
+  negro: { barra: '#d97706', barraSuave: 'rgba(217,119,6,0.35)' },
+  azul: { barra: '#e08a1e', barraSuave: 'rgba(224,138,30,0.35)' },
+  blanco: { barra: '#b45309', barraSuave: 'rgba(180,83,9,0.25)' },
+};
+
+export type TemaPanel = 'admin' | 'madera';
+
+export const paletaDe = (tema: Tema, panel: TemaPanel = 'admin'): Paleta => (panel === 'madera' ? { ...PALETAS[tema], ...BARRA_MADERA[tema] } : PALETAS[tema]);
 
 /** Número de eje: hasta 9,999 con comas; de ahí en adelante "12.5k" / "120k" */
 export function numeroEje(n: number): string {

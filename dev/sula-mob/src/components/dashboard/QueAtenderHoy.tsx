@@ -49,7 +49,7 @@ function Entrega({ p }: { p: PedidoAtender }) {
 }
 
 function Avance({ p }: { p: PedidoAtender }) {
-  const color = p.estado === 'vencido' ? 'bg-red-500' : p.estado === 'riesgo' ? 'bg-amber-500' : 'bg-[var(--d-acento)]';
+  const color = p.estado === 'vencido' ? 'bg-red-500' : p.estado === 'riesgo' ? 'bg-amber-500' : 'bg-[var(--d-avance,var(--d-acento))]';
   return (
     <span className="flex items-center gap-2">
       <span className="h-1.5 w-full max-w-[96px] overflow-hidden rounded-full bg-[var(--d-suave)]">
@@ -81,7 +81,14 @@ function Frena({ p }: { p: PedidoAtender }) {
   );
 }
 
-export function QueAtenderHoy({ pedidos, total, vacio }: { pedidos: PedidoAtender[]; total: number; vacio: string }) {
+export function QueAtenderHoy({ pedidos, total, vacio, ligaPedido = id => `/admin/proyectos/${id}`, ligaTodos = '/admin/proyectos' }: {
+  pedidos: PedidoAtender[];
+  total: number;
+  vacio: string;
+  /** A dónde lleva cada pedido (madera: su explosión en /madera/bom) */
+  ligaPedido?: (proyectoId: string) => string;
+  ligaTodos?: string;
+}) {
   const router = useRouter();
 
   if (!pedidos.length) return <p className="py-8 text-center text-sm text-[var(--d-texto-3)]">{vacio}</p>;
@@ -92,7 +99,7 @@ export function QueAtenderHoy({ pedidos, total, vacio }: { pedidos: PedidoAtende
       <ul className="divide-y divide-[var(--d-borde)] md:hidden">
         {pedidos.map(p => (
           <li key={p.proyectoId}>
-            <Link href={`/admin/proyectos/${p.proyectoId}`} className="block space-y-1.5 py-3 text-xs">
+            <Link href={ligaPedido(p.proyectoId)} className="block space-y-1.5 py-3 text-xs">
               <span className="flex items-baseline justify-between gap-2">
                 <span className="min-w-0 truncate">
                   <span className="font-mono text-sm font-bold text-[var(--d-acento-texto)]">{p.codigo}</span>
@@ -124,9 +131,9 @@ export function QueAtenderHoy({ pedidos, total, vacio }: { pedidos: PedidoAtende
           </thead>
           <tbody className="divide-y divide-[var(--d-borde)]">
             {pedidos.map(p => (
-              <tr key={p.proyectoId} onClick={() => router.push(`/admin/proyectos/${p.proyectoId}`)} className="cursor-pointer transition-colors hover:bg-[var(--d-suave)]">
+              <tr key={p.proyectoId} onClick={() => router.push(ligaPedido(p.proyectoId))} className="cursor-pointer transition-colors hover:bg-[var(--d-suave)]">
                 <td className="py-3 pr-3">
-                  <Link href={`/admin/proyectos/${p.proyectoId}`} onClick={e => e.stopPropagation()} className="font-mono text-[13px] font-bold text-[var(--d-acento-texto)] hover:underline">{p.codigo}</Link>
+                  <Link href={ligaPedido(p.proyectoId)} onClick={e => e.stopPropagation()} className="font-mono text-[13px] font-bold text-[var(--d-acento-texto)] hover:underline">{p.codigo}</Link>
                   <span className="block truncate text-[var(--d-texto-3)]" title={p.sucursal}>{p.sucursal || '—'}</span>
                 </td>
                 <td className="px-3 py-3"><Entrega p={p} /></td>
@@ -141,7 +148,7 @@ export function QueAtenderHoy({ pedidos, total, vacio }: { pedidos: PedidoAtende
 
       {total > pedidos.length && (
         <p className="mt-2 text-center text-[11px] text-[var(--d-texto-3)]">
-          Mostrando {pedidos.length} de {total} · <Link href="/admin/proyectos" className="font-semibold text-[var(--d-acento-texto)] hover:underline">ver todos</Link>
+          Mostrando {pedidos.length} de {total} · <Link href={ligaTodos} className="font-semibold text-[var(--d-acento-texto)] hover:underline">ver todos</Link>
         </p>
       )}
     </>

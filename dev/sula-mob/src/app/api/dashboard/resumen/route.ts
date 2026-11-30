@@ -1,8 +1,9 @@
 /**
  * /api/dashboard/resumen
  * ──────────────────────
- * Datos de la parte de arriba del dashboard del admin, calculados en el servidor para no
- * hacer muchas consultas desde el navegador. Solo admin. Solo lectura.
+ * Datos de la parte de arriba del dashboard (admin y madera), calculados en el servidor para no
+ * hacer muchas consultas desde el navegador. Solo GET (lectura): admin y madera; los demás, 403.
+ * En `errores`, a madera solo le llega el nombre de la parte (el mensaje de la base, solo al admin).
  *
  * GET → {
  *   prioridades: { activos, nuevosSemana, terminadosSemana, vencidos { total, peor }, enRiesgo,
@@ -29,7 +30,7 @@
  */
 
 import { NextResponse } from 'next/server'
-import { esAdmin, supabaseServidor } from '@/lib/admin-api'
+import { esAdmin, puedeVerProduccion, supabaseServidor } from '@/lib/admin-api'
 import { estadoEntrega, fechaEntrega, fechaHoy, ZONA_HORARIA } from '@/lib/entregas'
 import { motivosSinResolver } from '@/lib/bom-motivos'
 import { estadoAlmacenDe, pagadoIncompleto, type LineaRev } from '@/lib/explosion-revisiones'
@@ -122,7 +123,8 @@ async function parte<T>(nombre: string, errores: string[], fn: () => Promise<T>)
 }
 
 export async function GET() {
-  if (!(await esAdmin())) return NextResponse.json({ error: 'Solo el administrador puede ver el resumen.' }, { status: 403 })
+  if (!(await puedeVerProduccion())) return NextResponse.json({ error: 'Solo el administrador y el área de madera pueden ver el resumen.' }, { status: 403 })
+  const admin = await esAdmin()
 
   const supabase = supabaseServidor()
   const hoy = fechaHoy()
@@ -135,7 +137,7 @@ export async function GET() {
   if (proyectosRes.error) {
     console.error('[dashboard/resumen] proyectos:', proyectosRes.error.message)
     errores.push(`proyectos: ${proyectosRes.error.message}`)
-    return NextResponse.json({ prioridades: null, entregas: null, semanas: null, dondeEsta: null, errores } satisfies ResumenDashboard)
+    return NextResponse.json({ prioridades: null, entregas: null, semanas: null, dondeEsta: null, errores: admin ? errores : errores.map(e => e.split(':')[0]) } satisfies ResumenDashboard)
   }
 
   const proyectos = ((proyectosRes.data ?? []) as unknown as FilaProyecto[]).map(p => {
@@ -322,6 +324,6 @@ export async function GET() {
     entregas,
     semanas,
     dondeEsta,
-    errores,
+    errores: admin ? errores : errores.map(e => e.split(':')[0]),
   } satisfies ResumenDashboard)
 }

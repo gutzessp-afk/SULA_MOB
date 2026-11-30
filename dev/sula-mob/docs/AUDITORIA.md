@@ -203,7 +203,7 @@ Revisión dentro de cada ruta con la sesión verificada (firma + rol de la base)
 | catalogo, catalogo/actualizar-plano | GET · POST | sí | admin | sí |
 | chat/* (6 rutas) | GET, POST | sí | admin, compras, finanzas, almacén, madera + participante | sí |
 | cron/alertas-material | GET | Bearer CRON_SECRET | — | sí |
-| dashboard/resumen | GET | sí | admin | sí |
+| dashboard/resumen, madera/proyectos, madera/proyectos/[id], madera/avance | GET | sí | admin, madera | sí |
 | generar-matriz-corte, matriz-corte-plano | POST | sí | admin | sí |
 | historial, historial/registrar | GET · POST | sí | admin | sí |
 | mobi | GET, POST | sí | cualquier sesión válida | sí |

@@ -14,7 +14,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, Clock, Pause, Zap } from 'lucide-react';
-import { useResumenBom, type ResumenBom } from '@/components/admin/EstadoBom';
+import type { ResumenBom } from '@/components/admin/EstadoBom';
 import { motivosSinResolver } from '@/lib/bom-motivos';
 import { ESTATUS_BOM, duracionLegible, estatusBom, formatTiempo, segundosTrabajados, type EstatusBom } from '@/lib/bom-tiempo';
 
@@ -43,8 +43,15 @@ function fechaHora(iso: string): string {
   return `${d.getDate()} ${meses[d.getMonth()]} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-export function PanelBom({ proyectos, tarjeta }: { proyectos: ProyectoBom[]; tarjeta: string }) {
-  const resumen = useResumenBom();
+export function PanelBom({ proyectos, tarjeta, resumen, base = '/admin/bom', colorCodigo = 'text-blue-400' }: {
+  proyectos: ProyectoBom[];
+  tarjeta: string;
+  /** De useResumenBom() (lo llama el dashboard una sola vez) */
+  resumen: Record<string, ResumenBom>;
+  /** Lista de explosiones del panel (madera: /madera/bom) */
+  base?: string;
+  colorCodigo?: string;
+}) {
   const porId = new Map(proyectos.map(p => [p.id, p]));
 
   // Pedidos activos (no terminados al 100%), más los que terminaron su explosión aunque ya estén al 100%
@@ -75,7 +82,7 @@ export function PanelBom({ proyectos, tarjeta }: { proyectos: ProyectoBom[]; tar
             </span>
           )}
         </h3>
-        <Link href="/admin/bom" className="-my-2 whitespace-nowrap py-2 text-[11px] font-semibold text-blue-400 hover:underline">Ver BOM →</Link>
+        <Link href={base} className={`-my-2 whitespace-nowrap py-2 text-[11px] font-semibold hover:underline ${colorCodigo}`}>Ver BOM →</Link>
       </div>
 
       {/* Conteo por estatus */}
@@ -98,7 +105,7 @@ export function PanelBom({ proyectos, tarjeta }: { proyectos: ProyectoBom[]; tar
             const motivos = est === 'bloqueado' ? motivosSinResolver(r.checklist) : [];
             return (
               <li key={r.id}>
-                <Link href={`/admin/bom/${r.id}`} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-white/[0.04] sm:px-5">
+                <Link href={`${base}/${r.id}`} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-white/[0.04] sm:px-5">
                   <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${conf.css}`}>
                     {est === 'en_proceso' ? <Clock className="h-4 w-4 animate-pulse" />
                       : est === 'pausado' ? <Pause className="h-4 w-4" />
@@ -107,7 +114,7 @@ export function PanelBom({ proyectos, tarjeta }: { proyectos: ProyectoBom[]; tar
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-2 text-sm">
-                      <span className="font-mono font-bold text-blue-400">{p!.codigo}</span>
+                      <span className={`font-mono font-bold ${colorCodigo}`}>{p!.codigo}</span>
                       <span className="truncate text-white/80">{p!.referencia_sucursal || p!.nombre}</span>
                     </p>
                     <p className="truncate text-[11px] text-white/45">

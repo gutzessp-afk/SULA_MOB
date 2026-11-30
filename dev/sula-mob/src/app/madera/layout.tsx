@@ -5,9 +5,11 @@
  * ──────────────────────────────────────────────
  * La cuenta con rol "madera" entra aquí en lugar de /admin. Mismo menú lateral que el panel de
  * administrador (src/app/admin/layout.tsx), en tonos madera (ámbar):
- *   · Dashboard      (/madera)        → compras y almacén de los pedidos de madera; sus tarjetas
- *                                       abren la explosión en modo compras (/madera/bom/[id])
- *   · Subir archivos (/madera/subir)  → arrastrar el Excel de la explosión o el PDF de la orden de compra
+ *   · Dashboard         (/madera)           → el Dashboard de producción del admin, en colores de madera
+ *   · Proyectos         (/madera/proyectos) → lista de pedidos: explosión y ver (solo lectura)
+ *   · Compras y almacén (/madera/compras)   → compras y almacén de los pedidos de madera; sus tarjetas
+ *                                             abren la explosión en modo compras (/madera/bom/[id])
+ *   · Subir archivos    (/madera/subir)     → arrastrar el Excel de la explosión o el PDF de la orden de compra
  * Se ven en vivo las explosiones que inicia el administrador con sus REV-xx; de los materiales,
  * solo los de Clasificación = Madera (GET /api/bom y las hojas filtran en el servidor).
  * src/proxy.ts no la deja entrar a /admin ni a /operator; las API de admin la rechazan.
@@ -20,14 +22,17 @@ import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ArrowLeftRight, LayoutGrid, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Trees, Upload, X } from 'lucide-react';
+import { ArrowLeftRight, FolderKanban, LayoutGrid, LogOut, Menu, PanelLeftClose, PanelLeftOpen, ShoppingCart, Trees, Upload, X } from 'lucide-react';
 import { logoutAction } from '@/app/(auth)/login/actions';
+import { limpiarCache } from '@/lib/cache-datos';
 import { avisarSesion, borrarMobiDe } from '@/lib/sesion-canal';
 import MobiChat from '@/components/MobiChat';
 import { sesionPanel, type SesionPanel } from './actions';
 
 const MENU = [
-  { name: 'Dashboard', href: '/madera', icon: LayoutGrid, activoEn: (r: string) => r === '/madera' || r.startsWith('/madera/bom') },
+  { name: 'Dashboard', href: '/madera', icon: LayoutGrid, activoEn: (r: string) => r === '/madera' },
+  { name: 'Proyectos', href: '/madera/proyectos', icon: FolderKanban, activoEn: (r: string) => r.startsWith('/madera/proyectos') },
+  { name: 'Compras y almacén', href: '/madera/compras', icon: ShoppingCart, activoEn: (r: string) => r.startsWith('/madera/compras') || r.startsWith('/madera/bom') },
   { name: 'Subir archivos', href: '/madera/subir', icon: Upload, activoEn: (r: string) => r.startsWith('/madera/subir') },
 ];
 
@@ -51,6 +56,7 @@ export default function MaderaLayout({ children }: { children: React.ReactNode }
 
   const handleLogout = async () => {
     try { localStorage.removeItem('sula_user'); } catch { /* sin almacenamiento */ }
+    limpiarCache();
     // Se borra lo que Mobi guardó de este usuario y se avisa a las otras pestañas
     borrarMobiDe(sesion?.id);
     avisarSesion({ tipo: 'cierre' });

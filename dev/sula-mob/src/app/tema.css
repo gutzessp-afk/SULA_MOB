@@ -67,6 +67,21 @@ html[data-theme='blanco'] {
   --d-desenfoque: none;
 }
 
+/* Dashboard y Proyectos del área de madera (contenedor data-perfil="madera"): acento naranja y avance café.
+   Los colores de estado (rojo vencido, ámbar en riesgo, verde a tiempo) no cambian. */
+[data-perfil='madera'] {
+  --d-acento: #d97706;
+  --d-acento-texto: #fb923c;
+  --d-avance: #b5793f;
+}
+html[data-theme='blanco'] [data-perfil='madera'] {
+  --d-acento: #b45309;
+  --d-acento-texto: #c2410c;
+  --d-avance: #8a5a2b;
+}
+/* Nombres del panal de áreas (texto SVG blanco) legibles en Blanco */
+html[data-theme='blanco'] [data-perfil='madera'] svg [class*='fill-white/'] { fill: #344054; }
+
 /* ── Entrada escalonada: cada sección sube y aparece; el retraso va en style ── */
 @keyframes sula-entrada {
   from { opacity: 0; transform: translateY(14px); }
